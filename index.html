@@ -6749,10 +6749,2311 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
 
 ;
 (function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT12 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  var lim0 = '\\lim_{x \\to 0} ';
+  var limI = '\\lim_{x \\to \\infty} ';
+
+  // ---------- помощники по TeX ----------
+
+  // многочлен: c от старшей степени к свободному члену
+  function poly(c) {
+    var n = c.length - 1, out = '', first = true, i, j, k, mon, body;
+    for (i = 0; i <= n; i++) {
+      k = c[i];
+      if (k === 0) continue;
+      j = n - i;
+      mon = j >= 2 ? 'x^' + j : (j === 1 ? 'x' : '');
+      if (mon === '') body = String(Math.abs(k));
+      else if (Math.abs(k) === 1) body = mon;
+      else body = String(Math.abs(k)) + mon;
+      if (first) { out += (k < 0 ? '-' : '') + body; first = false; }
+      else out += (k < 0 ? ' - ' : ' + ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // тот же многочлен, поделённый на x^n
+  function divTex(c) {
+    var n = c.length - 1, out = String(c[0]), i, X;
+    for (i = 1; i <= n; i++) {
+      if (c[i] === 0) continue;
+      X = i === 1 ? 'x' : 'x^' + i;
+      out += (c[i] > 0 ? ' + ' : ' - ') + '\\dfrac{' + Math.abs(c[i]) + '}{' + X + '}';
+    }
+    return out;
+  }
+
+  // двучлен x + s
+  function xp(s) {
+    if (s === 0) return 'x';
+    return s > 0 ? 'x + ' + s : 'x - ' + (-s);
+  }
+
+  // скобка (x - r)
+  function br(r) { return '(' + xp(-r) + ')'; }
+
+  // kx
+  function kx(k) {
+    if (k === 1) return 'x';
+    if (k === -1) return '-x';
+    return String(k) + 'x';
+  }
+
+  // 1 + d/X
+  function onePlus(d, X) {
+    return d > 0 ? '1 + \\dfrac{' + d + '}{' + X + '}' : '1 - \\dfrac{' + (-d) + '}{' + X + '}';
+  }
+
+  // подстановка x0 в трёхчлен [c2, c1, c0]
+  function subsTex(c3, x0) {
+    var X = F.texP(F.make(x0));
+    var out = c3[0] === 2 ? '2 \\cdot ' + X + '^2' : X + '^2';
+    var c1 = c3[1], c0 = c3[2];
+    if (c1 !== 0) {
+      out += c1 > 0 ? ' + ' : ' - ';
+      out += Math.abs(c1) === 1 ? X : Math.abs(c1) + ' \\cdot ' + X;
+    }
+    if (c0 !== 0) out += (c0 > 0 ? ' + ' : ' - ') + Math.abs(c0);
+    return out;
+  }
+
+  // отбор ловушек: поле 0, не равно ответу, без повторов
+  function pickTraps(list, L) {
+    var res = [], seen = [], i, j, t, dup;
+    for (i = 0; i < list.length; i++) {
+      t = list[i];
+      if (!t) continue;
+      if (F.eq(t.v, L)) continue;
+      dup = false;
+      for (j = 0; j < seen.length; j++) if (F.eq(seen[j], t.v)) { dup = true; break; }
+      if (dup) continue;
+      seen.push(t.v);
+      res.push({ a: 0, v: t.v, q: t.q });
+    }
+    return res;
+  }
+
+  // отбор промежуточных чисел: не равно ответу и без повторов
+  function pickMids(list, L) {
+    var res = [], seen = [], i, j, t, dup;
+    for (i = 0; i < list.length; i++) {
+      t = list[i];
+      if (!t) continue;
+      if (F.eq(t.v, L)) continue;
+      dup = false;
+      for (j = 0; j < seen.length; j++) if (F.eq(seen[j], t.v)) { dup = true; break; }
+      if (dup) continue;
+      seen.push(t.v);
+      res.push({ name: t.name, tex: t.tex, v: t.v });
+    }
+    return res;
+  }
+
+  // ---------- lim_rat: предел дроби ----------
+
+  function infOk(P, Q, n) {
+    if (P[0] === 0) return false;
+    if (P[0] === Q[0]) return false;
+    var i, pN = false, qN = false, prop = true;
+    for (i = 1; i <= n; i++) {
+      if (P[i] !== 0) pN = true;
+      if (Q[i] !== 0) qN = true;
+      if (P[i] * Q[0] !== Q[i] * P[0]) prop = false;
+    }
+    return pN && qN && !prop;
+  }
+
+  function buildInf(P, Q, n) {
+    var L = F.make(P[0], Q[0]);
+    var S1 = '\\dfrac{' + P[0] + '}{' + Q[0] + '}';
+    var steps = [
+      {
+        h: 'Вид неопределённости',
+        lines: [
+          { t: 'При $x \\to \\infty$ числитель и знаменатель неограниченно растут по модулю: неопределённость $\\dfrac{\\infty}{\\infty}$.' },
+          { t: 'Старшая степень $x$ в числителе и в знаменателе одна и та же: $x^' + n + '$.' }
+        ],
+        plan: [{ t: 'Определите вид неопределённости и найдите старшую степень $x$ в числителе и в знаменателе.' }]
+      },
+      {
+        h: 'Деление на старшую степень',
+        lines: [
+          { t: 'Делим каждое слагаемое числителя и знаменателя на $x^' + n + '$:' },
+          { m: '\\dfrac{' + poly(P) + '}{' + poly(Q) + '} = \\dfrac{' + divTex(P) + '}{' + divTex(Q) + '}' }
+        ],
+        plan: [{ m: '\\dfrac{a_n x^n + \\ldots + a_0}{b_n x^n + \\ldots + b_0} = \\dfrac{a_n + \\dfrac{a_{n-1}}{x} + \\ldots + \\dfrac{a_0}{x^n}}{b_n + \\dfrac{b_{n-1}}{x} + \\ldots + \\dfrac{b_0}{x^n}}' }],
+        watch: 'Делите на $x^n$ каждое слагаемое, в том числе свободный член.'
+      },
+      {
+        h: 'Переход к пределу',
+        lines: [
+          { t: 'При $x \\to \\infty$ каждая дробь вида $\\dfrac{c}{x^k}$ стремится к нулю. Остаются старшие коэффициенты:' },
+          { m: limI + '\\dfrac{' + poly(P) + '}{' + poly(Q) + '} = ' + (S1 === F.tex(L) ? '' : S1 + ' = ') + F.tex(L) }
+        ],
+        plan: [
+          { m: '\\lim_{x \\to \\infty} \\dfrac{c}{x^k} = 0' },
+          { m: '\\lim_{x \\to \\infty} \\dfrac{a_n x^n + \\ldots + a_0}{b_n x^n + \\ldots + b_0} = \\dfrac{a_n}{b_n}' }
+        ],
+        watch: 'Ответ равен отношению коэффициентов при старших степенях, а не свободных членов.'
+      }
+    ];
+    var traps = [];
+    if (Q[n] !== 0) traps.push({ v: F.make(P[n], Q[n]), q: 'При $x \\to \\infty$ главную роль играют слагаемые со старшей степенью. Коэффициенты при каких слагаемых вы взяли?' });
+    traps.push({ v: F.make(Q[0], P[0]), q: 'Проверьте, не перевернули ли вы дробь: что стоит в числителе, а что в знаменателе?' });
+    if (P[1] !== 0 && Q[1] !== 0) traps.push({ v: F.make(P[1], Q[1]), q: 'Коэффициенты при какой степени $x$ вы взяли? Нужна старшая степень.' });
+    traps.push({ v: F.make(1, 1), q: 'Неопределённость $\\dfrac{\\infty}{\\infty}$ не обязательно равна 1. Разделите числитель и знаменатель на старшую степень $x$.' });
+    traps.push({ v: F.make(0, 1), q: 'Предел равен нулю, только если степень числителя меньше степени знаменателя. Сравните степени.' });
+    var mids = F.eq(F.make(n, 1), L) ? [] : [{ name: 'старшая степень x', tex: 'n', v: F.make(n, 1) }];
+    return {
+      text: 'Вычислите предел. Ответ запишите целым числом или дробью.',
+      given: ['L = ' + limI + '\\dfrac{' + poly(P) + '}{' + poly(Q) + '}'],
+      ask: [{ kind: 'frac', s: 'L', n: 'Значение предела', v: L }],
+      steps: steps,
+      traps: pickTraps(traps, L),
+      mids: mids
+    };
+  }
+
+  function zeroOk(x0, m, k, c) {
+    if (x0 === 0 || m === 0 || k === 0) return false;
+    if (m === x0 || k === x0 || m === k) return false;
+    var L = F.make(x0 - m, c * (x0 - k));
+    return Math.abs(L.n) <= 10 && L.d <= 10;
+  }
+
+  function buildZero(x0, m, k, c) {
+    var N = [1, -(x0 + m), x0 * m];
+    var D = [c, -c * (x0 + k), c * x0 * k];
+    var D1 = [1, -(x0 + k), x0 * k];
+    var L = F.make(x0 - m, c * (x0 - k));
+    var Cs = c === 2 ? '2' : '';
+    var den = c === 2 ? Cs + br(k) : xp(-k);
+    var L0 = '\\lim_{x \\to ' + x0 + '} ';
+    var E1 = x0 + ' - ' + F.texP(F.make(m));
+    var E2 = c === 2 ? '2 \\cdot (' + x0 + ' - ' + F.texP(F.make(k)) + ')' : x0 + ' - ' + F.texP(F.make(k));
+    var S1 = '\\dfrac{' + (x0 - m) + '}{' + c * (x0 - k) + '}';
+
+    var steps = [
+      {
+        h: 'Подстановка',
+        lines: [
+          { t: 'Подставляем $x = ' + x0 + '$ в числитель и знаменатель:' },
+          { m: subsTex(N, x0) + ' = 0, \\quad ' + subsTex(D, x0) + ' = 0' },
+          { t: 'Получилась неопределённость $\\dfrac{0}{0}$. Значит, числитель и знаменатель делятся на $' + xp(-x0) + '$.' }
+        ],
+        plan: [{ t: 'Подставьте $x_0$ в числитель и знаменатель. Если оба равны нулю, это неопределённость $\\dfrac{0}{0}$, и оба многочлена делятся на $x - x_0$.' }],
+        why: 'Если бы знаменатель не обращался в ноль, предел нашёлся бы простой подстановкой.'
+      },
+      {
+        h: 'Разложение числителя',
+        lines: [
+          { t: 'Один корень числителя известен: $x_0 = ' + x0 + '$. По теореме Виета произведение корней равно свободному члену, отсюда второй корень:' },
+          { m: 'x_1 = \\dfrac{' + (x0 * m) + '}{' + x0 + '} = ' + m },
+          { m: poly(N) + ' = ' + br(x0) + br(m) }
+        ],
+        plan: [{ m: 'x^2 + px + q = (x - x_0)(x - x_1), \\quad x_0 \\cdot x_1 = q' }],
+        watch: 'Корню $x_1$ соответствует скобка $(x - x_1)$: число в скобке берётся с противоположным знаком.'
+      },
+      {
+        h: 'Разложение знаменателя',
+        lines: (c === 2 ? [{ t: 'Выносим старший коэффициент за скобки:' }, { m: poly(D) + ' = 2(' + poly(D1) + ')' }] : []).concat([
+          { t: 'Число $x_0 = ' + x0 + '$ и здесь корень. Второй корень по теореме Виета:' },
+          { m: 'x_2 = \\dfrac{' + (x0 * k) + '}{' + x0 + '} = ' + k },
+          { m: poly(D) + ' = ' + Cs + br(x0) + br(k) }
+        ]),
+        plan: [
+          { m: 'ax^2 + bx + c = a(x - x_0)(x - x_2), \\quad x_0 \\cdot x_2 = \\dfrac{c}{a}' },
+          { t: 'Если старший коэффициент не равен 1, сначала вынесите его за скобки.' }
+        ],
+        watch: 'Не потеряйте старший коэффициент перед скобками.'
+      },
+      {
+        h: 'Сокращение',
+        lines: [
+          { m: L0 + '\\dfrac{' + br(x0) + br(m) + '}{' + Cs + br(x0) + br(k) + '} = ' + L0 + '\\dfrac{' + xp(-m) + '}{' + den + '}' },
+          { t: 'При вычислении предела $x \\ne ' + x0 + '$, поэтому множитель $' + xp(-x0) + '$ не равен нулю, и на него можно сократить.' }
+        ],
+        plan: [{ m: '\\lim_{x \\to x_0} \\dfrac{(x - x_0)(x - x_1)}{a(x - x_0)(x - x_2)} = \\lim_{x \\to x_0} \\dfrac{x - x_1}{a(x - x_2)}' }],
+        why: 'Именно этот множитель давал ноль в числителе и в знаменателе.'
+      },
+      {
+        h: 'Подстановка после сокращения',
+        lines: [
+          { m: L0 + '\\dfrac{' + xp(-m) + '}{' + den + '} = \\dfrac{' + E1 + '}{' + E2 + '} = ' + (S1 === F.tex(L) ? '' : S1 + ' = ') + F.tex(L) }
+        ],
+        plan: [{ m: '\\lim_{x \\to x_0} \\dfrac{x - x_1}{a(x - x_2)} = \\dfrac{x_0 - x_1}{a(x_0 - x_2)}' }],
+        watch: 'После сокращения знаменатель в точке $x_0$ уже не равен нулю: просто подставьте $x_0$.'
+      }
+    ];
+
+    var traps = [];
+    if (x0 + k !== 0) traps.push({ v: F.make(x0 + m, c * (x0 + k)), q: 'Корню $x_1$ соответствует скобка $(x - x_1)$. Проверьте знаки чисел в скобках.' });
+    if (c === 2) traps.push({ v: F.make(x0 - m, x0 - k), q: 'Старший коэффициент знаменателя не равен 1. Вы оставили его перед скобками?' });
+    traps.push({ v: F.make(c * (x0 - k), x0 - m), q: 'Проверьте, не перевернули ли вы дробь: что стоит в числителе, а что в знаменателе?' });
+    traps.push({ v: F.make(m, c * k), q: 'Какое значение $x$ вы подставили после сокращения? Подставлять нужно $x_0$.' });
+    traps.push({ v: F.make(1, c), q: 'Отношение старших коэффициентов даёт предел при $x \\to \\infty$. К чему стремится $x$ в этой задаче?' });
+
+    var mids = pickMids([
+      { name: 'второй корень числителя', tex: 'x_1', v: F.make(m, 1) },
+      { name: 'второй корень знаменателя', tex: 'x_2', v: F.make(k, 1) },
+      { name: 'числитель после сокращения при x = x₀', tex: 'x_0 - x_1', v: F.make(x0 - m, 1) },
+      { name: 'знаменатель после сокращения при x = x₀', tex: 'a(x_0 - x_2)', v: F.make(c * (x0 - k), 1) }
+    ], L);
+
+    return {
+      text: 'Вычислите предел. Ответ запишите целым числом или дробью.',
+      given: ['L = \\lim_{x \\to ' + x0 + '} \\dfrac{' + poly(N) + '}{' + poly(D) + '}'],
+      ask: [{ kind: 'frac', s: 'L', n: 'Значение предела', v: L }],
+      steps: steps,
+      traps: pickTraps(traps, L),
+      mids: mids
+    };
+  }
+
+  function genRat(R) {
+    var kind = R.pick(['inf', 'zero']);
+    var i, j, P, Q, n, x0, m, k, c;
+    for (i = 0; i < 200; i++) {
+      if (kind === 'inf') {
+        n = R.pick([2, 3]);
+        P = [R.int(-7, 7)];
+        for (j = 1; j <= n; j++) P.push(R.int(-9, 9));
+        Q = [R.int(1, 7)];
+        for (j = 1; j <= n; j++) Q.push(R.int(-9, 9));
+        if (infOk(P, Q, n)) return buildInf(P, Q, n);
+      } else {
+        x0 = R.int(-4, 4);
+        m = R.int(-6, 6);
+        k = R.int(-6, 6);
+        c = R.pick([1, 2]);
+        if (zeroOk(x0, m, k, c)) return buildZero(x0, m, k, c);
+      }
+    }
+    if (kind === 'inf') return buildInf([3, -2, 5], [4, 1, -1], 2);
+    return buildZero(2, 3, 4, 2);
+  }
+
+  // ---------- lim_rem: замечательные пределы ----------
+
+  function buildSin(fr, a, b, form) {
+    var L = F.make(a, b);
+    var A = kx(a), B = kx(b);
+    var ones = form === 'tx' ? '1 \\cdot ' : '1 \\cdot 1 \\cdot ';
+    var whyT = 'Предел для тангенса следует из первого: $\\dfrac{\\operatorname{tg} t}{t} = \\dfrac{\\sin t}{t} \\cdot \\dfrac{1}{\\cos t}$, а $\\cos t$ стремится к 1.';
+    var steps = [
+      {
+        h: 'Вид неопределённости',
+        lines: [
+          { t: 'При $x \\to 0$ числитель и знаменатель стремятся к нулю: неопределённость $\\dfrac{0}{0}$.' }
+        ].concat(form === 'ss' ? [
+          { t: 'Нужен первый замечательный предел:' },
+          { m: '\\lim_{t \\to 0} \\dfrac{\\sin t}{t} = 1' }
+        ] : form === 'st' ? [
+          { t: 'Нужен первый замечательный предел и его следствие для тангенса:' },
+          { m: '\\lim_{t \\to 0} \\dfrac{\\sin t}{t} = 1, \\quad \\lim_{t \\to 0} \\dfrac{\\operatorname{tg} t}{t} = 1' }
+        ] : [
+          { t: 'Нужно следствие первого замечательного предела для тангенса:' },
+          { m: '\\lim_{t \\to 0} \\dfrac{\\operatorname{tg} t}{t} = 1' }
+        ]),
+        plan: [{ t: 'Подставьте предельное значение $x$ и определите вид неопределённости.' }]
+      },
+      {
+        h: 'Сведение к первому замечательному пределу',
+        lines: [
+          { t: form === 'ss' ? 'Умножим и разделим на аргументы синусов, чтобы получились замечательные пределы:'
+            : form === 'st' ? 'Умножим и разделим на аргументы синуса и тангенса, чтобы получились замечательные пределы:'
+            : 'Умножим и разделим на аргумент тангенса, чтобы получился замечательный предел:' },
+          { m: form === 'ss' ? fr + ' = \\dfrac{\\sin ' + A + '}{' + A + '} \\cdot \\dfrac{' + B + '}{\\sin ' + B + '} \\cdot \\dfrac{' + A + '}{' + B + '}'
+            : form === 'st' ? fr + ' = \\dfrac{\\sin ' + A + '}{' + A + '} \\cdot \\dfrac{' + B + '}{\\operatorname{tg} ' + B + '} \\cdot \\dfrac{' + A + '}{' + B + '}'
+            : fr + ' = \\dfrac{\\operatorname{tg} ' + A + '}{' + A + '} \\cdot \\dfrac{' + A + '}{' + B + '}' }
+        ],
+        plan: [{ t: 'Умножьте и разделите на аргумент каждого синуса и тангенса, чтобы выделить дроби вида $\\dfrac{\\sin t}{t}$ и $\\dfrac{\\operatorname{tg} t}{t}$.' }],
+        watch: 'Аргумент в знаменателе замечательного предела должен совпадать с аргументом синуса или тангенса.'
+      },
+      {
+        h: 'Переход к пределу',
+        lines: [
+          { t: 'Дроби вида $\\dfrac{\\sin t}{t}$, $\\dfrac{\\operatorname{tg} t}{t}$ и обратные к ним стремятся к 1, а $x$ сокращается:' },
+          { m: lim0 + fr + ' = ' + ones + '\\dfrac{' + a + '}{' + b + '} = ' + F.tex(L) }
+        ],
+        plan: [{ t: 'Замените каждую такую дробь единицей и сократите $x$ в оставшейся дроби.' }]
+      }
+    ];
+    if (form === 'st' || form === 'tx') steps[0].why = whyT;
+    var traps = [
+      { v: F.make(b, a), q: 'Не перевернули ли вы дробь? Коэффициент из числителя исходной дроби должен оказаться в числителе ответа до сокращения.' },
+      { v: F.make(a * b, 1), q: 'После сокращения на $x$ коэффициенты делятся, а не перемножаются. Проверьте последнее действие.' },
+      { v: F.make(1, 1), q: 'Ответ 1 получается, только если коэффициенты при $x$ в числителе и знаменателе равны. Равны ли они здесь?' }
+    ];
+    return {
+      text: 'Вычислите предел.',
+      given: ['L = ' + lim0 + fr],
+      ask: [{ kind: 'frac', s: 'L', n: 'Значение предела', v: L }],
+      steps: steps,
+      traps: pickTraps(traps, L),
+      mids: []
+    };
+  }
+
+  function buildCos(a, b) {
+    var L = F.make(a * a, 2 * b);
+    var bx2 = b === 1 ? 'x^2' : b + 'x^2';
+    var H = a % 2 === 0 ? kx(a / 2) : '\\dfrac{' + kx(a) + '}{2}';
+    var C2 = F.make(2, b), C4 = F.make(a * a, 4);
+    var sq = a === 2 ? 'x^2' : F.tex(C4) + 'x^2';
+    var fr = '\\dfrac{1 - \\cos ' + kx(a) + '}{' + bx2 + '}';
+    var steps = [
+      {
+        h: 'Вид неопределённости',
+        lines: [
+          { t: 'При $x \\to 0$ числитель и знаменатель стремятся к нулю: неопределённость $\\dfrac{0}{0}$.' },
+          { t: 'Сведём числитель к синусу и применим первый замечательный предел:' },
+          { m: '1 - \\cos t = 2\\sin^2 \\dfrac{t}{2}, \\quad \\lim_{t \\to 0} \\dfrac{\\sin t}{t} = 1' }
+        ],
+        plan: [{ t: 'Подставьте предельное значение $x$ и определите вид неопределённости.' }]
+      },
+      {
+        h: 'Формула понижения степени',
+        lines: [
+          { t: 'По формуле $1 - \\cos t = 2\\sin^2 \\dfrac{t}{2}$:' },
+          { m: fr + ' = \\dfrac{2\\sin^2 ' + H + '}{' + bx2 + '}' }
+        ],
+        plan: [{ m: '1 - \\cos t = 2\\sin^2 \\dfrac{t}{2}' }],
+        watch: 'Аргумент синуса в два раза меньше аргумента косинуса.'
+      },
+      {
+        h: 'Выделение замечательного предела',
+        lines: [
+          { t: 'Умножим и разделим на квадрат аргумента синуса:' },
+          { m: '\\dfrac{2\\sin^2 ' + H + '}{' + bx2 + '} = ' + F.tex(C2) + ' \\cdot \\left(\\dfrac{\\sin ' + H + '}{' + H + '}\\right)^2 \\cdot ' + F.tex(C4) },
+          { t: 'Здесь $\\left(' + H + '\\right)^2 = ' + sq + '$, а после деления на $x^2$ остаётся $' + F.tex(C4) + '$.' }
+        ],
+        plan: [{ m: '\\dfrac{2\\sin^2 u}{bx^2} = \\dfrac{2}{b} \\cdot \\left(\\dfrac{\\sin u}{u}\\right)^2 \\cdot \\dfrac{u^2}{x^2}' }]
+      },
+      {
+        h: 'Значение предела',
+        lines: [
+          { t: 'Дробь в скобках стремится к 1:' },
+          { m: lim0 + fr + ' = ' + F.tex(C2) + ' \\cdot 1 \\cdot ' + F.tex(C4) + ' = ' + F.tex(L) }
+        ],
+        plan: [{ m: '\\lim_{x \\to 0} \\dfrac{1 - \\cos ax}{bx^2} = \\dfrac{a^2}{2b}' }]
+      }
+    ];
+    var traps = [
+      { v: F.make(a, b), q: 'Числитель $1 - \\cos ax$ при малых $x$ ведёт себя как квадрат аргумента, а не как сам аргумент. Учли ли вы это?' },
+      { v: F.make(a * a, b), q: 'При возведении половины аргумента в квадрат знаменатель 2 тоже возводится в квадрат: $\\left(\\dfrac{t}{2}\\right)^2 = \\dfrac{t^2}{4}$. Учли ли вы это?' },
+      { v: F.make(a, 2 * b), q: 'Синус в квадрате даёт квадрат аргумента. Вы возвели коэффициент при $x$ в квадрат?' }
+    ];
+    var mids = pickMids([
+      { name: 'множитель перед квадратом', tex: '\\dfrac{2}{b}', v: C2 },
+      { name: 'квадрат половины коэффициента при x', tex: '\\left(\\dfrac{a}{2}\\right)^2', v: C4 }
+    ], L);
+    return {
+      text: 'Вычислите предел.',
+      given: ['L = ' + lim0 + fr],
+      ask: [{ kind: 'frac', s: 'L', n: 'Значение предела', v: L }],
+      steps: steps,
+      traps: pickTraps(traps, L),
+      mids: mids
+    };
+  }
+
+  function buildPow(a, b) {
+    var K = a * b;
+    var base = '\\left(' + onePlus(a, 'x') + '\\right)';
+    var inv = a === 1 ? 'x' : a === -1 ? '-x' : a > 1 ? '\\frac{x}{' + a + '}' : '-\\frac{x}{' + (-a) + '}';
+    var steps = [
+      {
+        h: 'Вид неопределённости',
+        lines: [
+          { t: 'При $x \\to \\infty$ основание степени стремится к 1, а показатель неограниченно растёт по модулю: неопределённость $1^{\\infty}$.' },
+          { t: 'Нужен второй замечательный предел:' },
+          { m: '\\lim_{t \\to \\infty} \\left(1 + \\dfrac{1}{t}\\right)^{t} = e' }
+        ],
+        plan: [{ t: 'Подставьте предельное значение $x$ и определите вид неопределённости.' }]
+      },
+      {
+        h: 'Сведение ко второму замечательному пределу',
+        lines: [
+          { t: 'Показатель внутри скобок сделаем обратным к дроби при единице:' },
+          { m: base + '^{' + kx(b) + '} = \\left[' + base + '^{' + inv + '}\\right]^{' + K + '}' }
+        ],
+        plan: [{ m: '\\left(1 + \\dfrac{a}{x}\\right)^{bx} = \\left[\\left(1 + \\dfrac{a}{x}\\right)^{\\frac{x}{a}}\\right]^{ab}' }],
+        why: 'При $t = \\dfrac{x}{a}$ выражение в квадратных скобках имеет вид $\\left(1 + \\dfrac{1}{t}\\right)^{t}$ и стремится к $e$.'
+      },
+      {
+        h: 'Значение показателя',
+        lines: [
+          { t: 'Выражение в квадратных скобках стремится к $e$:' },
+          { m: limI + base + '^{' + kx(b) + '} = e^{' + K + '}' },
+          { t: 'Показатель $k = ' + K + '$.' }
+        ],
+        plan: [{ m: '\\lim_{x \\to \\infty} \\left(1 + \\dfrac{a}{x}\\right)^{bx} = e^{ab}' }]
+      }
+    ];
+    var traps = [
+      { v: F.make(a + b, 1), q: 'При возведении степени в степень показатели перемножаются, а не складываются.' },
+      { v: F.make(a, b), q: 'Внешний показатель находят умножением, а не делением. Проверьте это действие.' },
+      { v: F.make(-a * b, 1), q: 'Проверьте знак: учли ли вы минус перед дробью или в показателе?' }
+    ];
+    return {
+      text: 'Вычислите предел. Ответ имеет вид $e^k$: введите показатель $k$.',
+      given: ['L = ' + limI + base + '^{' + kx(b) + '}'],
+      ask: [{ kind: 'frac', s: 'k', n: 'Показатель k в ответе eᵏ', v: F.make(K, 1) }],
+      steps: steps,
+      traps: pickTraps(traps, F.make(K, 1)),
+      mids: []
+    };
+  }
+
+  function buildRat(p, q, b) {
+    var d = p - q, K = b * d;
+    var Q = xp(q);
+    var base = '\\left(' + onePlus(d, Q) + '\\right)';
+    var inv = d === 1 ? Q : d === -1 ? '-(' + Q + ')' : d > 1 ? '\\frac{' + Q + '}{' + d + '}' : '-\\frac{' + Q + '}{' + (-d) + '}';
+    var outer = '\\frac{' + kx(K) + '}{' + Q + '}';
+    var steps = [
+      {
+        h: 'Вид неопределённости',
+        lines: [
+          { t: 'При $x \\to \\infty$ дробь в скобках стремится к 1, а показатель неограниченно растёт по модулю: неопределённость $1^{\\infty}$.' },
+          { t: 'Нужен второй замечательный предел:' },
+          { m: '\\lim_{t \\to \\infty} \\left(1 + \\dfrac{1}{t}\\right)^{t} = e' }
+        ],
+        plan: [{ t: 'Подставьте предельное значение $x$ и определите вид неопределённости.' }]
+      },
+      {
+        h: 'Выделение единицы',
+        lines: [
+          { t: 'Представим дробь как единицу плюс бесконечно малую добавку:' },
+          { m: '\\dfrac{' + xp(p) + '}{' + Q + '} = \\dfrac{(' + Q + ')' + (d > 0 ? ' + ' : ' - ') + Math.abs(d) + '}{' + Q + '} = ' + onePlus(d, Q) }
+        ],
+        plan: [{ m: '\\dfrac{x + p}{x + q} = \\dfrac{(x + q) + (p - q)}{x + q} = 1 + \\dfrac{p - q}{x + q}' }],
+        watch: 'Добавка равна разности чисел из числителя и знаменателя, а не их сумме.'
+      },
+      {
+        h: 'Сведение ко второму замечательному пределу',
+        lines: [
+          { t: 'Показатель внутри скобок сделаем обратным к добавке:' },
+          { m: base + '^{' + kx(b) + '} = \\left[' + base + '^{' + inv + '}\\right]^{' + outer + '}' }
+        ],
+        plan: [{ m: '\\left(1 + \\dfrac{d}{x + q}\\right)^{bx} = \\left[\\left(1 + \\dfrac{d}{x + q}\\right)^{\\frac{x + q}{d}}\\right]^{\\frac{dbx}{x + q}}' }],
+        why: 'При $t = \\dfrac{x + q}{d}$ выражение в квадратных скобках имеет вид $\\left(1 + \\dfrac{1}{t}\\right)^{t}$ и стремится к $e$.'
+      },
+      {
+        h: 'Предел показателя',
+        lines: [
+          { m: limI + '\\dfrac{' + kx(K) + '}{' + Q + '} = ' + K },
+          { t: 'Степени $x$ в числителе и знаменателе одинаковые, поэтому предел равен отношению коэффициентов при $x$.' }
+        ],
+        plan: [{ m: '\\lim_{x \\to \\infty} \\dfrac{dbx}{x + q} = db' }]
+      },
+      {
+        h: 'Значение показателя',
+        lines: [
+          { t: 'Выражение в квадратных скобках стремится к $e$:' },
+          { m: limI + '\\left(\\dfrac{' + xp(p) + '}{' + Q + '}\\right)^{' + kx(b) + '} = e^{' + K + '}' },
+          { t: 'Показатель $k = ' + K + '$.' }
+        ],
+        plan: [{ m: '\\lim_{x \\to \\infty} \\left(\\dfrac{x + p}{x + q}\\right)^{bx} = e^{b(p - q)}' }]
+      }
+    ];
+    var traps = [
+      { v: F.make(b * (p + q), 1), q: 'Добавка к единице равна разности чисел из числителя и знаменателя. Вы вычитали или складывали?' },
+      { v: F.make(b * (q - p), 1), q: 'Что из чего вы вычитали: знаменатель из числителя или наоборот? Проверьте знак добавки.' },
+      { v: F.make(p - q, 1), q: 'Предел показателя содержит множитель из исходного показателя $bx$. Не потеряли ли вы его?' }
+    ];
+    var mids = F.eq(F.make(d, 1), F.make(K, 1)) ? [] : [{ name: 'разность чисел из числителя и знаменателя', tex: 'p - q', v: F.make(d, 1) }];
+    return {
+      text: 'Вычислите предел. Ответ имеет вид $e^k$: введите показатель $k$.',
+      given: ['L = ' + limI + '\\left(\\dfrac{' + xp(p) + '}{' + Q + '}\\right)^{' + kx(b) + '}'],
+      ask: [{ kind: 'frac', s: 'k', n: 'Показатель k в ответе eᵏ', v: F.make(K, 1) }],
+      steps: steps,
+      traps: pickTraps(traps, F.make(K, 1)),
+      mids: mids
+    };
+  }
+
+  function genRem(R) {
+    var kind = R.pick(['sin', 'e']);
+    var form = kind === 'sin' ? R.pick(['ss', 'st', 'tx', 'cos']) : R.pick(['pow', 'rat']);
+    var i, a, b, p, q, d, K;
+    for (i = 0; i < 200; i++) {
+      if (kind === 'sin') {
+        if (form === 'cos') {
+          a = R.int(1, 6);
+          b = R.int(1, 6);
+          if (a !== b) return buildCos(a, b);
+        } else {
+          a = R.int(1, 9);
+          b = R.int(1, 9);
+          if (a !== b) {
+            var fr = form === 'ss' ? '\\dfrac{\\sin ' + kx(a) + '}{\\sin ' + kx(b) + '}'
+              : form === 'st' ? '\\dfrac{\\sin ' + kx(a) + '}{\\operatorname{tg} ' + kx(b) + '}'
+              : '\\dfrac{\\operatorname{tg} ' + kx(a) + '}{' + kx(b) + '}';
+            return buildSin(fr, a, b, form);
+          }
+        }
+      } else if (form === 'pow') {
+        a = R.int(-5, 5);
+        b = R.int(-4, 4);
+        if (a !== 0 && b !== 0 && Math.abs(a * b) >= 2) return buildPow(a, b);
+      } else {
+        p = R.int(-5, 5);
+        q = R.int(-5, 5);
+        b = R.int(-4, 4);
+        d = p - q;
+        K = b * d;
+        if (q !== 0 && p !== q && b !== 0 && Math.abs(K) <= 20) return buildRat(p, q, b);
+      }
+    }
+    if (kind === 'sin') {
+      if (form === 'cos') return buildCos(3, 2);
+      var fr2 = form === 'ss' ? '\\dfrac{\\sin ' + kx(3) + '}{\\sin ' + kx(5) + '}'
+        : form === 'st' ? '\\dfrac{\\sin ' + kx(3) + '}{\\operatorname{tg} ' + kx(5) + '}'
+        : '\\dfrac{\\operatorname{tg} ' + kx(3) + '}{' + kx(5) + '}';
+      return buildSin(fr2, 3, 5, form);
+    }
+    return form === 'pow' ? buildPow(3, 2) : buildRat(3, -2, 3);
+  }
+
+  return {
+    tasks: {
+      lim_rat: {
+        title: 'Предел дроби',
+        sub: 'отношение многочленов, неопределённости ∞/∞ и 0/0',
+        group: 'Пределы',
+        gen: genRat
+      },
+      lim_rem: {
+        title: 'Замечательные пределы',
+        sub: 'первый и второй',
+        group: 'Пределы',
+        gen: genRem
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT13 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // Списки ненулевых целых
+  var NZ2 = [-2, -1, 1, 2];
+  var NZ3 = [-3, -2, -1, 1, 2, 3];
+  var NZ4 = [-4, -3, -2, -1, 1, 2, 3, 4];
+  var NZ5 = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5];
+
+  // НОД для решения, сокращается ли дробь в шаге частного
+  function gcd(x, y) {
+    x = Math.abs(x);
+    y = Math.abs(y);
+    while (y) { var t = x % y; x = y; y = t; }
+    return x;
+  }
+
+  // Многочлен в TeX: cs коэффициенты, vs строки той же длины
+  function lin(cs, vs) {
+    var out = '';
+    var first = true;
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var v = vs[i];
+      var body;
+      if (v === '') body = String(Math.abs(c));
+      else if (Math.abs(c) === 1) body = v;
+      else body = String(Math.abs(c)) + v;
+      if (first) { out = (c < 0 ? '-' : '') + body; first = false; }
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // Множитель перед скобкой
+  function kbr(k, inner) {
+    if (k === 1) return '(' + inner + ')';
+    if (k === -1) return '-(' + inner + ')';
+    return String(k) + '(' + inner + ')';
+  }
+
+  // Подстановка целого x0 в многочлен (коэффициенты по убыванию степеней)
+  function subTex(cs, x0) {
+    var out = '';
+    var first = true;
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var p = cs.length - 1 - i;
+      var P = (p === 1) ? F.texP(x0) : F.texP(x0) + '^' + p;
+      var body;
+      if (p === 0) body = String(Math.abs(c));
+      else if (Math.abs(c) === 1) body = P;
+      else body = String(Math.abs(c)) + ' \\cdot ' + P;
+      if (first) { out = (c < 0 ? '-' : '') + body; first = false; }
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // Запасные наборы
+  var FALLBACK = {
+    prod: { a: 2, b: 1, c: 1, d: -3, x0: 1 },
+    quot: { a: 3, b: 1, c: 1, d: 1, x0: 1 },
+    chain: { n: 2, al: 1, be: -2, ga: 3, x0: 2 },
+    tsq: { a2: 1, a1: -2, a0: 3, x0: 2 },
+    tcub: { a3: 1, a2: 0, a1: -3, a0: 1, x0: 2 }
+  };
+
+  // ===== Задача deriv =====
+
+  function stepsProd(a, b, c, d, x0, U, W, W1, A) {
+    var X = F.tex(x0);
+    var Lu = lin([a, b], ['x', '']);
+    var Lv = lin([c, d], ['x^2', '']);
+    var V1 = (c > 0) ? lin([2 * c], ['x']) : '(' + lin([2 * c], ['x']) + ')';
+    var plan2 = [{ t: 'Найдите производные частей функции и подставьте их в правило из первого шага.' }];
+    var why2 = 'Сначала получаем производную как функцию от $x$, потом подставляем точку.';
+    var plan3 = [{ t: 'Подставьте $x_0$ в производную и сосчитайте.' }];
+    var why3 = 'Производная в точке это число: значение функции $f\'(x)$ при $x = x_0$.';
+    var watch3 = 'Отрицательное $x_0$ подставляйте в скобках, особенно под степенью.';
+    return [
+      {
+        h: 'Правило произведения',
+        lines: [
+          { t: 'Функция является произведением двух множителей:' },
+          { m: 'u = ' + Lu + ', \\quad v = ' + Lv },
+          { m: "u' = " + F.tex(a) + ", \\quad v' = " + lin([2 * c], ['x']) },
+          { t: 'Правило произведения:' },
+          { m: "(uv)' = u'v + uv'" }
+        ],
+        plan: [{ m: "(uv)' = u'v + uv'" }],
+        why: 'Производная произведения состоит из двух слагаемых: по очереди дифференцируем один множитель, а другой оставляем без изменений.',
+        watch: 'Производная произведения не равна произведению производных.'
+      },
+      {
+        h: 'Производная',
+        lines: [
+          { t: 'Подставляем в правило:' },
+          { m: "f'(x) = " + kbr(a, Lv) + ' + (' + Lu + ') \\cdot ' + V1 },
+          { t: 'Раскрывать скобки не обязательно: значение в точке получим подстановкой.' }
+        ],
+        plan: plan2,
+        why: why2
+      },
+      {
+        h: 'Значение в точке',
+        lines: [
+          { m: 'u(' + X + ') = ' + F.tex(U) + ', \\quad v(' + X + ') = ' + F.tex(W) + ", \\quad v'(" + X + ') = ' + F.tex(W1) },
+          { m: "f'(" + X + ') = ' + F.prodTex([a, W]) + ' + ' + F.prodTex([U, W1]) + ' = ' + F.tex(A) }
+        ],
+        plan: plan3,
+        why: why3,
+        watch: watch3
+      },
+      {
+        h: 'Проверка',
+        lines: [
+          { t: 'Раскроем скобки и продифференцируем многочлен почленно:' },
+          { m: 'f(x) = ' + lin([a * c, b * c, a * d, b * d], ['x^3', 'x^2', 'x', '']) },
+          { m: "f'(x) = " + lin([3 * a * c, 2 * b * c, a * d], ['x^2', 'x', '']) },
+          { m: "f'(" + X + ') = ' + subTex([3 * a * c, 2 * b * c, a * d], x0) + ' = ' + F.tex(A) }
+        ],
+        plan: [{ t: 'Раскройте скобки, продифференцируйте многочлен почленно и сравните значения в точке.' }],
+        why: 'Второй способ даёт то же число: так удобно проверить ответ.'
+      }
+    ];
+  }
+
+  function stepsQuot(a, b, c, d, x0, D, Q, U, A) {
+    var X = F.tex(x0);
+    var Lu = lin([a, b], ['x', '']);
+    var Lv = lin([c, d], ['x', '']);
+    var plan2 = [{ t: 'Найдите производные частей функции и подставьте их в правило из первого шага.' }];
+    var why2 = 'Сначала получаем производную как функцию от $x$, потом подставляем точку.';
+    var plan3 = [{ t: 'Подставьте $x_0$ в производную и сосчитайте.' }];
+    var why3 = 'Производная в точке это число: значение функции $f\'(x)$ при $x = x_0$.';
+    var watch3 = 'Отрицательное $x_0$ подставляйте в скобках, особенно под степенью.';
+    var Num = kbr(a, Lv);
+    Num += (c > 0 ? ' - ' + kbr(c, Lu) : ' + ' + kbr(-c, Lu));
+    var Mid = '';
+    if (Q * Q !== 1 && gcd(D, Q * Q) > 1) Mid = '\\dfrac{' + F.tex(D) + '}{' + (Q * Q) + '} = ';
+    return [
+      {
+        h: 'Правило частного',
+        lines: [
+          { t: 'Функция является частным: числитель $u$, знаменатель $v$.' },
+          { m: 'u = ' + Lu + ', \\quad v = ' + Lv },
+          { m: "u' = " + F.tex(a) + ", \\quad v' = " + F.tex(c) },
+          { t: 'Правило частного:' },
+          { m: "\\left(\\dfrac{u}{v}\\right)' = \\dfrac{u'v - uv'}{v^2}" }
+        ],
+        plan: [{ m: "\\left(\\dfrac{u}{v}\\right)' = \\dfrac{u'v - uv'}{v^2}" }],
+        why: 'У частного своё правило: в числителе разность, в знаменателе квадрат знаменателя.',
+        watch: 'В числителе важен порядок: сначала $u\'v$, потом $uv\'$.'
+      },
+      {
+        h: 'Производная',
+        lines: [
+          { t: 'Подставляем в правило:' },
+          { m: "f'(x) = \\dfrac{" + Num + '}{(' + Lv + ')^2}' },
+          { t: 'Слагаемые с $x$ в числителе взаимно уничтожаются:' },
+          { m: "f'(x) = \\dfrac{" + F.tex(D) + '}{(' + Lv + ')^2}' }
+        ],
+        plan: plan2,
+        why: why2
+      },
+      {
+        h: 'Значение в точке',
+        lines: [
+          { m: 'v(' + X + ') = ' + F.tex(Q) },
+          { m: "f'(" + X + ') = \\dfrac{' + F.tex(D) + '}{' + F.texP(Q) + '^2} = ' + Mid + F.tex(A) }
+        ],
+        plan: plan3,
+        why: why3,
+        watch: watch3
+      }
+    ];
+  }
+
+  function stepsChain(n, al, be, ga, x0, U, U1, A) {
+    var X = F.tex(x0);
+    var Lu = lin([al, be, ga], ['x^2', 'x', '']);
+    var Lu1 = lin([2 * al, be], ['x', '']);
+    var plan2 = [{ t: 'Найдите производные частей функции и подставьте их в правило из первого шага.' }];
+    var why2 = 'Сначала получаем производную как функцию от $x$, потом подставляем точку.';
+    var plan3 = [{ t: 'Подставьте $x_0$ в производную и сосчитайте.' }];
+    var why3 = 'Производная в точке это число: значение функции $f\'(x)$ при $x = x_0$.';
+    var watch3 = 'Отрицательное $x_0$ подставляйте в скобках, особенно под степенью.';
+    return [
+      {
+        h: 'Производная сложной функции',
+        lines: [
+          { t: 'Внешняя функция: степень, внутренняя функция: многочлен.' },
+          { m: 'f = u^' + n + ', \\quad u = ' + Lu },
+          { m: "u' = " + Lu1 },
+          { t: 'Правило для степени сложной функции:' },
+          { m: "(u^n)' = n u^{n-1} \\cdot u'" }
+        ],
+        plan: [{ m: "(u^n)' = n u^{n-1} \\cdot u'" }],
+        why: 'Сначала дифференцируем внешнюю функцию, не трогая внутреннюю, потом умножаем на производную внутренней.',
+        watch: 'Часто забывают умножить на производную внутренней функции $u\'$.'
+      },
+      {
+        h: 'Производная',
+        lines: [
+          { t: 'Подставляем в правило:' },
+          { m: "f'(x) = " + n + '(' + Lu + ')' + (n === 3 ? '^2' : '') + ' \\cdot (' + Lu1 + ')' }
+        ],
+        plan: plan2,
+        why: why2
+      },
+      {
+        h: 'Значение в точке',
+        lines: [
+          { m: 'u(' + X + ') = ' + F.tex(U) + ", \\quad u'(" + X + ') = ' + F.tex(U1) },
+          { m: "f'(" + X + ') = ' + n + ' \\cdot ' + (n === 3 ? F.texP(U) + '^2' : F.texP(U)) + ' \\cdot ' + F.texP(U1) + ' = ' + F.tex(A) }
+        ],
+        plan: plan3,
+        why: why3,
+        watch: watch3
+      }
+    ];
+  }
+
+  function genDeriv(R) {
+    var kind = R.pick(['prod', 'quot', 'chain']);
+    var p = null;
+    var i;
+    if (kind === 'prod') {
+      for (i = 0; i < 200; i++) {
+        var a = R.pick(NZ3), b = R.pick(NZ5), c = R.pick(NZ3), d = R.pick(NZ5), x0 = R.pick(NZ3);
+        var U = a * x0 + b;
+        var W = c * x0 * x0 + d;
+        var W1 = 2 * c * x0;
+        var A = a * W + U * W1;
+        if (U !== 0 && W !== 0 && A !== 0 && Math.abs(A) <= 150) {
+          p = { a: a, b: b, c: c, d: d, x0: x0, U: U, W: W, W1: W1, A: A };
+          break;
+        }
+      }
+      if (!p) { var f = FALLBACK.prod; p = { a: f.a, b: f.b, c: f.c, d: f.d, x0: f.x0, U: 3, W: -2, W1: 2, A: 2 }; }
+    } else if (kind === 'quot') {
+      for (i = 0; i < 200; i++) {
+        var a2 = R.pick(NZ5), b2 = R.int(-5, 5), c2 = R.pick(NZ4), d2 = R.pick(NZ5), x1 = R.pick(NZ3);
+        var D = a2 * d2 - b2 * c2;
+        var Q = c2 * x1 + d2;
+        var U2 = a2 * x1 + b2;
+        var Qq = Math.abs(Q);
+        if (D !== 0 && Qq >= 2 && Qq <= 3 && Math.abs(D) <= 30) {
+          p = { a: a2, b: b2, c: c2, d: d2, x0: x1, D: D, Q: Q, U: U2, A: F.make(D, Q * Q) };
+          break;
+        }
+      }
+      if (!p) { var fq = FALLBACK.quot; p = { a: fq.a, b: fq.b, c: fq.c, d: fq.d, x0: fq.x0, D: 2, Q: 2, U: 4, A: F.make(1, 2) }; }
+    } else {
+      for (i = 0; i < 200; i++) {
+        var n = R.pick([2, 3]), al = R.pick(NZ3), be = R.int(-5, 5), ga = R.int(-5, 5), x2 = R.pick(NZ2);
+        var U3 = al * x2 * x2 + be * x2 + ga;
+        var U1 = 2 * al * x2 + be;
+        var A3 = n * Math.pow(U3, n - 1) * U1;
+        if (U1 !== 0 && Math.abs(U3) >= 2 && Math.abs(U3) <= 6 && Math.abs(A3) <= 2000) {
+          p = { n: n, al: al, be: be, ga: ga, x0: x2, U: U3, U1: U1, A: A3 };
+          break;
+        }
+      }
+      if (!p) { var fc = FALLBACK.chain; p = { n: fc.n, al: fc.al, be: fc.be, ga: fc.ga, x0: fc.x0, U: 3, U1: 2, A: 12 }; }
+    }
+
+    var X = F.tex(p.x0);
+    var text = 'Найдите значение производной функции $f(x)$ в точке $x_0$.';
+    var ask = [{ kind: 'frac', s: "f'(x_0)", n: 'Значение производной в точке x₀', v: (kind === 'quot' ? p.A : F.make(p.A)) }];
+    var given, steps, traps, mids;
+
+    if (kind === 'prod') {
+      var a = p.a, b = p.b, c = p.c, d = p.d, x0 = p.x0;
+      var U = p.U, W = p.W, W1 = p.W1, A = p.A;
+      var Lu = lin([a, b], ['x', '']);
+      var Lv = lin([c, d], ['x^2', '']);
+      given = ['f(x) = (' + Lu + ')(' + Lv + ')', 'x_0 = ' + X];
+      steps = stepsProd(a, b, c, d, x0, U, W, W1, A);
+      var cand = [a * W1, a * W, U * W1, a * W - U * W1];
+      var qs = [
+        'Можно ли просто перемножить производные множителей? Вспомните правило $(uv)\' = u\'v + uv\'$.',
+        'В правиле произведения два слагаемых. Вы учли оба?',
+        'В правиле произведения два слагаемых. Вы учли оба?',
+        'Какой знак стоит между слагаемыми в правиле произведения?'
+      ];
+      traps = [];
+      mids = [];
+      var seen = [];
+      var j;
+      for (j = 0; j < cand.length; j++) {
+        var v = F.make(cand[j]);
+        if (F.eq(v, F.make(A))) continue;
+        if (seen.some(function (s) { return F.eq(s, v); })) continue;
+        seen.push(v);
+        traps.push({ a: 0, v: v, q: qs[j] });
+      }
+      var mc = [['значение первого множителя в точке', 'u(x_0)', U],
+                ['значение второго множителя в точке', 'v(x_0)', W],
+                ["производная второго множителя в точке", "v'(x_0)", W1]];
+      var mseen = [];
+      for (j = 0; j < mc.length; j++) {
+        if (mc[j][2] === 0) continue;
+        if (F.eq(F.make(mc[j][2]), F.make(A))) continue;
+        if (mseen.some(function (s) { return F.eq(s, F.make(mc[j][2])); })) continue;
+        mseen.push(F.make(mc[j][2]));
+        mids.push({ name: mc[j][0], tex: mc[j][1], v: F.make(mc[j][2]) });
+      }
+    } else if (kind === 'quot') {
+      var qa = p.a, qb = p.b, qc = p.c, qd = p.d, qx0 = p.x0;
+      var D = p.D, Q = p.Q, Qu = p.U, Aq = p.A;
+      var Luq = lin([qa, qb], ['x', '']);
+      var Lvq = lin([qc, qd], ['x', '']);
+      given = ['f(x) = \\dfrac{' + Luq + '}{' + Lvq + '}', 'x_0 = ' + X];
+      steps = stepsQuot(qa, qb, qc, qd, qx0, D, Q, Qu, Aq);
+      var qcand = [
+        { v: F.make(-D, Q * Q), q: 'В числителе правила частного сначала $u\'v$, потом $uv\'$. Проверьте порядок.' },
+        { v: F.make(D, Q), q: 'Знаменатель в правиле частного возводится в квадрат. Вы это учли?' },
+        { v: F.make(qa, qc), q: 'Как вычисляется производная частного: какие выражения стоят в числителе и в знаменателе?' },
+        { v: F.make(qa * Q + qc * Qu, Q * Q), q: 'Какой знак стоит между слагаемыми в числителе правила частного?' }
+      ];
+      traps = [];
+      var qseen = [];
+      for (var j2 = 0; j2 < qcand.length; j2++) {
+        if (F.eq(qcand[j2].v, Aq)) continue;
+        if (qseen.some(function (s) { return F.eq(s, qcand[j2].v); })) continue;
+        qseen.push(qcand[j2].v);
+        traps.push({ a: 0, v: qcand[j2].v, q: qcand[j2].q });
+      }
+      var qmc = [['числитель производной', "u'v - uv'", D],
+                 ['значение знаменателя в точке', 'v(x_0)', Q],
+                 ['квадрат знаменателя в точке', 'v^2(x_0)', Q * Q],
+                 ['значение числителя в точке', 'u(x_0)', Qu]];
+      mids = [];
+      var qmseen = [];
+      for (var j3 = 0; j3 < qmc.length; j3++) {
+        if (qmc[j3][2] === 0) continue;
+        if (F.eq(F.make(qmc[j3][2]), Aq)) continue;
+        if (qmseen.some(function (s) { return F.eq(s, F.make(qmc[j3][2])); })) continue;
+        qmseen.push(F.make(qmc[j3][2]));
+        mids.push({ name: qmc[j3][0], tex: qmc[j3][1], v: F.make(qmc[j3][2]) });
+      }
+    } else {
+      var n = p.n, al = p.al, be = p.be, ga = p.ga, cx0 = p.x0;
+      var U = p.U, U1 = p.U1, A = p.A;
+      var Luc = lin([al, be, ga], ['x^2', 'x', '']);
+      given = ['f(x) = (' + Luc + ')^' + n, 'x_0 = ' + X];
+      steps = stepsChain(n, al, be, ga, cx0, U, U1, A);
+      var ccand = [
+        { v: n * Math.pow(U, n - 1), q: 'Вы умножили производную внешней функции на производную внутренней $u\'$?' },
+        { v: n * Math.pow(U, n) * U1, q: 'На сколько уменьшается показатель при дифференцировании степени?' },
+        { v: Math.pow(U, n - 1) * U1, q: 'Показатель степени выносится множителем. Вы его учли?' }
+      ];
+      traps = [];
+      var cseen = [];
+      for (var j4 = 0; j4 < ccand.length; j4++) {
+        var cv = F.make(ccand[j4].v);
+        if (F.eq(cv, F.make(A))) continue;
+        if (cseen.some(function (s) { return F.eq(s, cv); })) continue;
+        cseen.push(cv);
+        traps.push({ a: 0, v: cv, q: ccand[j4].q });
+      }
+      var cmc = [['значение внутренней функции в точке', 'u(x_0)', U],
+                 ["производная внутренней функции в точке", "u'(x_0)", U1]];
+      if (n === 3) cmc.push(['квадрат внутренней функции в точке', 'u^2(x_0)', U * U]);
+      mids = [];
+      var cmseen = [];
+      for (var j5 = 0; j5 < cmc.length; j5++) {
+        if (cmc[j5][2] === 0) continue;
+        if (F.eq(F.make(cmc[j5][2]), F.make(A))) continue;
+        if (cmseen.some(function (s) { return F.eq(s, F.make(cmc[j5][2])); })) continue;
+        cmseen.push(F.make(cmc[j5][2]));
+        mids.push({ name: cmc[j5][0], tex: cmc[j5][1], v: F.make(cmc[j5][2]) });
+      }
+    }
+
+    return { text: text, given: given, ask: ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  // ===== Задача tangent =====
+
+  function eqE(y0, k, x0) {
+    var s = 'y = ';
+    if (y0 !== 0) s += F.tex(y0) + (k > 0 ? ' + ' : ' - ');
+    else s += (k > 0 ? '' : '-');
+    if (Math.abs(k) !== 1) s += String(Math.abs(k));
+    s += (x0 > 0) ? '(x - ' + x0 + ')' : '(x + ' + Math.abs(x0) + ')';
+    return s;
+  }
+
+  function genTangent(R) {
+    var kind = R.pick(['sq', 'cub']);
+    var p = null;
+    var i;
+    if (kind === 'sq') {
+      for (i = 0; i < 200; i++) {
+        var a2 = R.pick(NZ3), a1 = R.int(-6, 6), a0 = R.int(-6, 6), x0 = R.pick(NZ3);
+        var cs = [a2, a1, a0];
+        var dcs = [2 * a2, a1];
+        var y0 = a2 * x0 * x0 + a1 * x0 + a0;
+        var k = 2 * a2 * x0 + a1;
+        var m = y0 - k * x0;
+        if (k !== 0 && Math.abs(k) <= 40 && Math.abs(m) <= 60 && Math.abs(y0) <= 60) {
+          p = { a2: a2, a1: a1, a0: a0, x0: x0, cs: cs, dcs: dcs, y0: y0, k: k, m: m };
+          break;
+        }
+      }
+      if (!p) {
+        var f = FALLBACK.tsq;
+        p = { a2: f.a2, a1: f.a1, a0: f.a0, x0: f.x0, cs: [f.a2, f.a1, f.a0], dcs: [2 * f.a2, f.a1], y0: 3, k: 2, m: -1 };
+      }
+    } else {
+      for (i = 0; i < 200; i++) {
+        var a3 = R.pick(NZ2), b2 = R.int(-3, 3), b1 = R.int(-5, 5), b0 = R.int(-5, 5), x1 = R.pick(NZ2);
+        var csc = [a3, b2, b1, b0];
+        var dcsc = [3 * a3, 2 * b2, b1];
+        var y1 = a3 * x1 * x1 * x1 + b2 * x1 * x1 + b1 * x1 + b0;
+        var k1 = 3 * a3 * x1 * x1 + 2 * b2 * x1 + b1;
+        var m1 = y1 - k1 * x1;
+        if (k1 !== 0 && Math.abs(k1) <= 40 && Math.abs(m1) <= 60 && Math.abs(y1) <= 60) {
+          p = { a3: a3, a2: b2, a1: b1, a0: b0, x0: x1, cs: csc, dcs: dcsc, y0: y1, k: k1, m: m1 };
+          break;
+        }
+      }
+      if (!p) {
+        var g = FALLBACK.tcub;
+        p = { a3: g.a3, a2: g.a2, a1: g.a1, a0: g.a0, x0: g.x0, cs: [g.a3, g.a2, g.a1, g.a0], dcs: [3 * g.a3, 2 * g.a2, g.a1], y0: 3, k: 9, m: -15 };
+      }
+    }
+
+    var vs = (kind === 'sq') ? ['x^2', 'x', ''] : ['x^3', 'x^2', 'x', ''];
+    var dvs = (kind === 'sq') ? ['x', ''] : ['x^2', 'x', ''];
+    var X = F.tex(p.x0);
+    var y0 = p.y0, k = p.k, m = p.m, x0 = p.x0;
+
+    var text = 'Составьте уравнение касательной к графику функции $f(x)$ в точке с абсциссой $x_0$. Запишите его в виде $y = kx + m$.';
+    var given = ['f(x) = ' + lin(p.cs, vs), 'x_0 = ' + X];
+    var ask = [
+      { kind: 'frac', s: 'k', n: 'Угловой коэффициент k', v: F.make(k) },
+      { kind: 'frac', s: 'm', n: 'Свободный член m', v: F.make(m) }
+    ];
+
+    var steps = [
+      {
+        h: 'Точка касания',
+        lines: [
+          { m: 'f(' + X + ') = ' + subTex(p.cs, x0) + ' = ' + F.tex(y0) },
+          { t: 'Точка касания $(' + X + '; ' + F.tex(y0) + ')$.' }
+        ],
+        plan: [{ m: 'y_0 = f(x_0)' }],
+        why: 'Точка касания лежит и на графике, и на касательной.',
+        watch: 'Отрицательное $x_0$ подставляйте в скобках: $(-2)^2 = 4$, а $(-2)^3 = -8$.'
+      },
+      {
+        h: 'Производная',
+        lines: [
+          { m: "f'(x) = " + lin(p.dcs, dvs) }
+        ],
+        plan: [{ m: "(x^n)' = n x^{n-1}, \\quad C' = 0" }],
+        why: 'Угловой коэффициент касательной равен производной в точке касания.',
+        watch: 'Производная числа без $x$ равна нулю.'
+      },
+      {
+        h: 'Угловой коэффициент',
+        lines: [
+          { m: "k = f'(" + X + ') = ' + subTex(p.dcs, x0) + ' = ' + F.tex(k) }
+        ],
+        plan: [{ m: "k = f'(x_0)" }]
+      },
+      {
+        h: 'Уравнение касательной',
+        lines: [
+          { m: "y = f(x_0) + f'(x_0)(x - x_0)" },
+          { t: 'Подставляем найденные числа:' },
+          { m: eqE(y0, k, x0) }
+        ],
+        plan: [{ m: "y = f(x_0) + f'(x_0)(x - x_0)" }],
+        why: 'Касательная это прямая, которая проходит через точку касания и имеет угловой коэффициент $f\'(x_0)$.',
+        watch: 'В скобке стоит $x - x_0$: при отрицательном $x_0$ получается сумма.'
+      },
+      {
+        h: 'Вид y = kx + m',
+        lines: [
+          { t: 'Раскрываем скобки и приводим подобные:' },
+          (y0 !== 0)
+            ? { m: 'y = ' + lin([k, -k * x0, y0], ['x', '', '']) + ' = ' + lin([k, m], ['x', '']) }
+            : { m: 'y = ' + lin([k, m], ['x', '']) },
+          { t: '$k = ' + F.tex(k) + '$, $m = ' + F.tex(m) + '$.' }
+        ],
+        plan: [{ t: 'Раскройте скобки и соберите числа без $x$ в одно число $m$.' }],
+        why: 'В записи $y = kx + m$ число $m$ равно значению $y$ при $x = 0$.',
+        watch: 'При раскрытии скобок $f\'(x_0)$ умножается и на $x$, и на $-x_0$.'
+      }
+    ];
+
+    var kb = (kind === 'sq') ? (p.a2 * x0 + p.a1) : (p.a3 * x0 * x0 + p.a2 * x0 + p.a1);
+    var t0 = [
+      { v: y0, q: 'Чему равен угловой коэффициент касательной: значению функции или значению производной в точке касания?' },
+      { v: p.a1, q: 'Производную нужно вычислить в точке $x_0$, а не просто взять коэффициент при $x$.' },
+      { v: kb, q: 'При дифференцировании $x^n$ показатель выносится множителем: $(x^n)\' = n x^{n-1}$.' }
+    ];
+    var t1 = [
+      { v: y0, q: 'Число $m$ это значение $y$ при $x = 0$, а не при $x = x_0$. Раскройте скобки в уравнении касательной.' },
+      { v: y0 + k * x0, q: 'Раскройте скобки в $f\'(x_0)(x - x_0)$ и проверьте знак слагаемого без $x$.' },
+      { v: -k * x0, q: 'Вы прибавили значение функции $f(x_0)$?' }
+    ];
+    var traps = [];
+    var s0 = [], s1 = [];
+    for (var i0 = 0; i0 < t0.length; i0++) {
+      var v0 = F.make(t0[i0].v);
+      if (F.eq(v0, F.make(k))) continue;
+      if (s0.some(function (s) { return F.eq(s, v0); })) continue;
+      s0.push(v0);
+      traps.push({ a: 0, v: v0, q: t0[i0].q });
+    }
+    for (var i1 = 0; i1 < t1.length; i1++) {
+      var v1 = F.make(t1[i1].v);
+      if (F.eq(v1, F.make(m))) continue;
+      if (s1.some(function (s) { return F.eq(s, v1); })) continue;
+      s1.push(v1);
+      traps.push({ a: 1, v: v1, q: t1[i1].q });
+    }
+
+    var mc = [['значение функции в точке касания', 'f(x_0)', y0],
+              ["произведение углового коэффициента на x₀", "f'(x_0) \\cdot x_0", k * x0],
+              ['слагаемое без x после раскрытия скобок', "-f'(x_0) \\cdot x_0", -k * x0]];
+    var mids = [];
+    var mseen = [];
+    for (var i2 = 0; i2 < mc.length; i2++) {
+      if (mc[i2][2] === 0) continue;
+      var mv = F.make(mc[i2][2]);
+      if (F.eq(mv, F.make(k)) || F.eq(mv, F.make(m))) continue;
+      if (mseen.some(function (s) { return F.eq(s, mv); })) continue;
+      mseen.push(mv);
+      mids.push({ name: mc[i2][0], tex: mc[i2][1], v: mv });
+    }
+
+    return { text: text, given: given, ask: ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  return {
+    tasks: {
+      deriv: {
+        title: 'Производная в точке',
+        sub: 'произведение, частное, сложная функция',
+        group: 'Производная',
+        gen: genDeriv
+      },
+      tangent: {
+        title: 'Касательная',
+        sub: 'уравнение касательной к графику',
+        group: 'Производная',
+        gen: genTangent
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT14 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // нормализация нуля: -0 превращаем в 0
+  function nz(n) { return n === 0 ? 0 : n; }
+
+  // значение функции в целой точке x
+  function fv(cs, x) {
+    return nz(cs[0] * x * x * x + cs[1] * x * x + cs[2] * x + cs[3]);
+  }
+
+  // многочлен в TeX: cs коэффициенты, vs строки той же длины
+  function lin(cs, vs) {
+    var out = '';
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var v = vs[i];
+      var body;
+      if (v === '') body = String(Math.abs(c));
+      else if (Math.abs(c) === 1) body = v;
+      else body = String(Math.abs(c)) + v;
+      if (out === '') out = (c < 0 ? '-' : '') + body;
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // подстановка целого x0 в многочлен cs
+  function subTex(cs, x0) {
+    var out = '';
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var q = cs.length - 1 - i;
+      var P = (q === 1) ? F.texP(x0) : F.texP(x0) + '^' + q;
+      var body;
+      if (q === 0) body = String(Math.abs(c));
+      else if (Math.abs(c) === 1) body = P;
+      else body = String(Math.abs(c)) + ' \\cdot ' + P;
+      if (out === '') out = (c < 0 ? '-' : '') + body;
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // множитель с корнем h
+  function br(h) {
+    return h > 0 ? '(x - ' + h + ')' : '(x + ' + (-h) + ')';
+  }
+
+  // значение функции в целой точке x с подстановкой
+  function valTex(cs, x) {
+    if (x === 0) return 'f(0) = ' + F.tex(fv(cs, 0));
+    return 'f(' + F.tex(x) + ') = ' + subTex(cs, x) + ' = ' + F.tex(fv(cs, x));
+  }
+
+  // производная f′ в виде множителей
+  function facTex(M) {
+    if (M.x1 === 0) return 'x' + br(M.x2);
+    if (M.x2 === 0) return 'x' + br(M.x1);
+    return br(M.x1) + br(M.x2);
+  }
+
+  // все числа модели
+  function build(A, k, x1, x2, r) {
+    var s = x1 + x2;
+    var p = x1 * x2;
+    var h = 3 * k * s / 2;
+    var K = 3 * k * A;
+    var cs = [k * A, -h * A, 3 * k * p * A, r];
+    var dcs = [K, -K * s, K * p];
+    var D = s * s - 4 * p;
+    var d = x2 - x1;
+    var xmax = K > 0 ? x1 : x2;
+    var xmin = K > 0 ? x2 : x1;
+    return {
+      A: A, k: k, s: s, p: p, h: h, K: K, cs: cs, dcs: dcs,
+      D: D, d: d, x1: x1, x2: x2, r: r,
+      xmax: xmax, xmin: xmin, fmax: fv(cs, xmax), fmin: fv(cs, xmin)
+    };
+  }
+
+  // общие условия: разные корни, порядок, чётность суммы при k = 1, малые коэффициенты
+  function commonOk(M) {
+    if (M.x1 === M.x2) return false;
+    if (M.k === 1 && (M.x1 + M.x2) % 2 !== 0) return false;
+    for (var i = 0; i < M.cs.length; i++) if (Math.abs(M.cs[i]) > 80) return false;
+    return true;
+  }
+
+  // общие шаги 1 и 2
+  function steps12(M) {
+    var X1 = F.tex(M.x1);
+    var X2 = F.tex(M.x2);
+    return [
+      {
+        h: 'Производная',
+        lines: [{ m: "f'(x) = " + lin(M.dcs, ['x^2', 'x', '']) }],
+        plan: [{ m: "(x^n)' = n x^{n-1}, \\quad C' = 0" }],
+        why: 'Точки, в которых возможен экстремум, находят из уравнения $f\'(x) = 0$.',
+        watch: 'Производная числа без $x$ равна нулю.'
+      },
+      {
+        h: 'Критические точки',
+        lines: [
+          { t: 'Приравниваем производную к нулю:' },
+          { m: lin(M.dcs, ['x^2', 'x', '']) + ' = 0' },
+          { t: 'Делим обе части на $' + F.tex(M.K) + '$:' },
+          { m: lin([1, -M.s, M.p], ['x^2', 'x', '']) + ' = 0' },
+          { m: 'D = ' + F.texP(nz(-M.s)) + '^2 - 4 \\cdot ' + F.texP(M.p) + ' = ' + F.tex(M.D) },
+          { m: 'x_1 = \\dfrac{' + F.tex(M.s) + ' - ' + M.d + '}{2} = ' + X1 + ', \\quad x_2 = \\dfrac{' + F.tex(M.s) + ' + ' + M.d + '}{2} = ' + X2 }
+        ],
+        plan: [{ m: "f'(x) = 0" }, { m: 'x_{1,2} = \\dfrac{-b \\pm \\sqrt{D}}{2a}, \\quad D = b^2 - 4ac' }],
+        why: 'В критических точках касательная к графику горизонтальна, здесь возможен экстремум.',
+        watch: 'При делении на отрицательное число знаки всех слагаемых меняются.'
+      }
+    ];
+  }
+
+  // шаги 3, 4, 5 для задачи extr
+  function stepsExtr(M) {
+    var X1 = F.tex(M.x1);
+    var X2 = F.tex(M.x2);
+    var XMAX = F.tex(M.xmax);
+    var XMIN = F.tex(M.xmin);
+    var Z1 = M.K > 0 ? '>' : '<';
+    var Z2 = M.K > 0 ? '<' : '>';
+    var tSign = M.K > 0
+      ? 'Коэффициент при $x^2$ положительный, ветви параболы $y = f\'(x)$ направлены вверх. Поэтому производная отрицательна между корнями и положительна вне их:'
+      : 'Коэффициент при $x^2$ отрицательный, ветви параболы $y = f\'(x)$ направлены вниз. Поэтому производная положительна между корнями и отрицательна вне их:';
+    var tMono = M.K > 0
+      ? 'Функция возрастает, затем убывает, затем снова возрастает.'
+      : 'Функция убывает, затем возрастает, затем снова убывает.';
+    return [
+      {
+        h: 'Знаки производной',
+        lines: [
+          { t: 'Раскладываем производную на множители:' },
+          { m: "f'(x) = " + String(M.K) + facTex(M) },
+          { t: tSign },
+          { m: "(-\\infty; " + X1 + "):\\ f'(x) " + Z1 + " 0, \\quad (" + X1 + '; ' + X2 + "):\\ f'(x) " + Z2 + " 0, \\quad (" + X2 + "; +\\infty):\\ f'(x) " + Z1 + ' 0' },
+          { t: tMono }
+        ],
+        plan: [{ t: 'Разложите производную на множители и определите её знак на каждом промежутке между критическими точками.' }],
+        why: 'Знак производной показывает, где функция возрастает и где убывает. Экстремум бывает только там, где знак меняется.',
+        watch: 'При отрицательном коэффициенте при $x^2$ знаки производной на промежутках меняются на противоположные.'
+      },
+      {
+        h: 'Точки экстремума',
+        lines: [
+          { t: 'При переходе через $x = ' + XMAX + '$ производная меняет знак с плюса на минус: это точка максимума.' },
+          { t: 'При переходе через $x = ' + XMIN + '$ производная меняет знак с минуса на плюс: это точка минимума.' },
+          { m: 'x_{\\max} = ' + XMAX + ', \\quad x_{\\min} = ' + XMIN }
+        ],
+        plan: [{ t: 'Смена знака производной с плюса на минус даёт максимум, с минуса на плюс даёт минимум.' }],
+        why: 'Слева от точки максимума функция возрастает, справа убывает. У точки минимума наоборот.',
+        watch: 'Больший корень не обязательно точка минимума: решает смена знака производной.'
+      },
+      {
+        h: 'Значение в точке максимума',
+        lines: [
+          { m: 'f(x_{\\max}) = ' + valTex(M.cs, M.xmax) },
+          { t: 'Для сравнения значение в точке минимума:' },
+          { m: 'f(x_{\\min}) = ' + valTex(M.cs, M.xmin) }
+        ],
+        plan: [{ t: 'Подставьте точку максимума в исходную функцию $f(x)$, а не в производную.' }],
+        why: 'Максимум функции это значение $f$ в точке максимума, а не сама точка.',
+        watch: 'Отрицательное число подставляйте в скобках: $(-2)^3 = -8$, $(-2)^2 = 4$.'
+      }
+    ];
+  }
+
+  // ловушки для extr: считаем по целым числам модели
+  function trapsExtr(M) {
+    var list = [];
+    var used = [[], [], []];
+    function add(i, v, q) {
+      var vv = nz(v);
+      var right = (i === 0) ? M.xmax : (i === 1 ? M.xmin : M.fmax);
+      if (vv === right) return;
+      for (var j = 0; j < used[i].length; j++) if (used[i][j] === vv) return;
+      used[i].push(vv);
+      list.push({ a: i, v: F.make(vv), q: q });
+    }
+    add(0, M.xmin, 'В точке максимума производная меняет знак с плюса на минус. Проверьте знаки производной слева и справа от вашей точки.');
+    add(0, nz(-M.xmax), 'Подставьте свою точку в $f\'(x)$: получается ли ноль?');
+    add(0, M.fmax, 'Здесь нужна точка, то есть значение $x$, а не значение функции.');
+    add(1, M.xmax, 'В точке минимума производная меняет знак с минуса на плюс. Проверьте знаки производной слева и справа от вашей точки.');
+    add(1, nz(-M.xmin), 'Подставьте свою точку в $f\'(x)$: получается ли ноль?');
+    add(1, M.fmin, 'Здесь нужна точка, то есть значение $x$, а не значение функции.');
+    add(2, M.fmin, 'В какую точку вы подставили $x$? Значение нужно в точке максимума.');
+    add(2, M.xmax, 'Здесь нужно значение функции $f(x_{\\max})$, а не сама точка.');
+    return list;
+  }
+
+  // промежуточные числа для extr
+  function midsExtr(M) {
+    var list = [];
+    var used = [];
+    function add(name, tex, v) {
+      var vv = nz(v);
+      if (vv === 0) return;
+      if (vv === M.xmax || vv === M.xmin || vv === M.fmax) return;
+      for (var i = 0; i < used.length; i++) if (used[i] === vv) return;
+      used.push(vv);
+      list.push({ name: name, tex: tex, v: F.make(vv) });
+    }
+    add('дискриминант', 'D', M.D);
+    add('значение функции в точке минимума', 'f(x_{\\min})', M.fmin);
+    return list;
+  }
+
+  // задача extr
+  function genExtr(R) {
+    var M = null;
+    for (var t = 0; t < 200; t++) {
+      var A = R.pick([1, -1]);
+      var k = R.pick([1, 2]);
+      var x1 = R.int(-3, 4);
+      var x2 = R.int(-3, 4);
+      var r = R.int(-9, 9);
+      if (x1 > x2) { var z = x1; x1 = x2; x2 = z; }
+      var C = build(A, k, x1, x2, r);
+      if (!commonOk(C)) continue;
+      if (Math.abs(C.fmax) > 60) continue;
+      if (Math.abs(C.fmin) > 60) continue;
+      M = C;
+      break;
+    }
+    if (M === null) M = build(1, 2, -1, 2, 1);
+
+    var ask = [
+      { kind: 'frac', s: 'x_{\\max}', n: 'Точка максимума', v: F.make(M.xmax) },
+      { kind: 'frac', s: 'x_{\\min}', n: 'Точка минимума', v: F.make(M.xmin) },
+      { kind: 'frac', s: 'f(x_{\\max})', n: 'Значение функции в точке максимума', v: F.make(M.fmax) }
+    ];
+
+    return {
+      text: 'Найдите точки максимума и минимума функции $f(x)$ и значение функции в точке максимума.',
+      given: ['f(x) = ' + lin(M.cs, ['x^3', 'x^2', 'x', ''])],
+      ask: ask,
+      steps: steps12(M).concat(stepsExtr(M)),
+      traps: trapsExtr(M),
+      mids: midsExtr(M)
+    };
+  }
+
+  // отрезок для задачи minmax
+  function seg(M, kind, side, u, w) {
+    if (kind === 'two') return { a: M.x1 - u, b: M.x2 + w, ins: [M.x1, M.x2], o: null, side: side };
+    if (side === 0) return { a: M.x1 - u, b: M.x1 + w, ins: [M.x1], o: M.x2, side: 0 };
+    return { a: M.x2 - u, b: M.x2 + w, ins: [M.x2], o: M.x1, side: 1 };
+  }
+
+  // условия вида one: side = 0 даёт β < x2, side = 1 даёт α > x1
+  function oneOk(S) {
+    if (S.o === null) return false;
+    if (S.side === 0) return S.b < S.o;
+    return S.a > S.o;
+  }
+
+  // задача minmax
+  function genMinmax(R) {
+    var kind = R.pick(['one', 'two']);
+    var M = null;
+    var S = null;
+    for (var t = 0; t < 200; t++) {
+      var A = R.pick([1, -1]);
+      var k = R.pick([1, 2]);
+      var x1 = R.int(-3, 4);
+      var x2 = R.int(-3, 4);
+      var r = R.int(-9, 9);
+      var side = R.pick([0, 1]);
+      var u = R.int(1, 3);
+      var w = R.int(1, 3);
+      if (x1 > x2) { var z = x1; x1 = x2; x2 = z; }
+      var C = build(A, k, x1, x2, r);
+      if (!commonOk(C)) continue;
+      var G = seg(C, kind, side, u, w);
+      if (kind === 'one' && !oneOk(G)) continue;
+      var pts = [G.a].concat(G.ins, [G.b]);
+      var vals = [];
+      for (var i = 0; i < pts.length; i++) vals.push(fv(C.cs, pts[i]));
+      var lim = [G.a, G.b, C.x1, C.x2];
+      var ok = true;
+      for (i = 0; i < lim.length; i++) if (Math.abs(fv(C.cs, lim[i])) > 99) ok = false;
+      for (i = 0; i < vals.length && ok; i++) {
+        for (var j = i + 1; j < vals.length; j++) if (vals[i] === vals[j]) { ok = false; break; }
+      }
+      if (!ok) continue;
+      var MV = vals[0];
+      var mv = vals[0];
+      var xMV = pts[0];
+      var xmv = pts[0];
+      for (i = 1; i < pts.length; i++) {
+        if (vals[i] > MV) { MV = vals[i]; xMV = pts[i]; }
+        if (vals[i] < mv) { mv = vals[i]; xmv = pts[i]; }
+      }
+      var inIns = false;
+      for (i = 0; i < G.ins.length; i++) {
+        if (xMV === G.ins[i] || xmv === G.ins[i]) inIns = true;
+      }
+      if (!inIns) continue;
+      M = C;
+      S = {
+        a: G.a, b: G.b, ins: G.ins, o: G.o, side: G.side,
+        pts: pts, vals: vals, M: MV, m: mv, xM: xMV, xm: xmv
+      };
+      break;
+    }
+    if (M === null) {
+      M = build(1, 2, -1, 2, 1);
+      if (kind === 'two') S = { a: -2, b: 3, ins: [-1, 2], o: null, side: 0 };
+      else S = { a: -2, b: 1, ins: [-1], o: 2, side: 0 };
+      S.pts = [S.a].concat(S.ins, [S.b]);
+      S.vals = [];
+      for (var q = 0; q < S.pts.length; q++) S.vals.push(fv(M.cs, S.pts[q]));
+      S.M = 8; S.m = (kind === 'two') ? -19 : -12;
+      S.xM = -1; S.xm = (kind === 'two') ? 2 : 1;
+    }
+
+    var AL = F.tex(S.a);
+    var BE = F.tex(S.b);
+    var SEG = '[' + AL + '; ' + BE + ']';
+    var X1 = F.tex(M.x1);
+    var X2 = F.tex(M.x2);
+
+    var ask = [
+      { kind: 'frac', s: 'f_{\\text{наиб}}', n: 'Наибольшее значение на отрезке', v: F.make(S.M) },
+      { kind: 'frac', s: 'f_{\\text{наим}}', n: 'Наименьшее значение на отрезке', v: F.make(S.m) }
+    ];
+
+    // шаг 3
+    var lines3;
+    if (kind === 'two') {
+      lines3 = [
+        { t: 'Обе критические точки лежат внутри отрезка:' },
+        { m: AL + ' < ' + X1 + ' < ' + X2 + ' < ' + BE },
+        { t: 'Сравним значения функции в этих точках и на концах отрезка.' }
+      ];
+    } else {
+      var Cc = F.tex(S.ins[0]);
+      var Oo = F.tex(S.o);
+      lines3 = [
+        { t: 'Внутри отрезка лежит только одна критическая точка:' },
+        { m: AL + ' < ' + Cc + ' < ' + BE },
+        { t: 'Точка $x = ' + Oo + '$ не принадлежит отрезку $' + SEG + '$, её не рассматриваем.' },
+        { t: 'Сравним значения функции в точке $x = ' + Cc + '$ и на концах отрезка.' }
+      ];
+    }
+    var step3 = {
+      h: 'Точки на отрезке',
+      lines: lines3,
+      plan: [{ t: 'Проверьте, какие критические точки лежат внутри отрезка. Остальные не рассматривайте.' }],
+      why: 'Наибольшее и наименьшее значения на отрезке достигаются либо в критических точках внутри отрезка, либо на его концах.',
+      watch: 'Точка вне отрезка не участвует в сравнении, даже если в ней экстремум.'
+    };
+
+    // шаг 4
+    var lines4 = [];
+    for (var i = 0; i < S.pts.length; i++) lines4.push({ m: valTex(M.cs, S.pts[i]) });
+    var step4 = {
+      h: 'Значения функции',
+      lines: lines4,
+      plan: [{ t: 'Вычислите значения функции на концах отрезка и в критических точках внутри него.' }],
+      why: 'Наибольшее и наименьшее значения выбираются только из этих чисел, поэтому ошибка в любом из них может изменить ответ.',
+      watch: 'Отрицательное число подставляйте в скобках: $(-2)^3 = -8$, $(-2)^2 = 4$.'
+    };
+
+    // шаг 5
+    var step5 = {
+      h: 'Наибольшее и наименьшее',
+      lines: [
+        { t: 'Выбираем наибольшее и наименьшее из найденных значений:' },
+        { m: '\\max\\limits_{' + SEG + '} f(x) = f(' + F.tex(S.xM) + ') = ' + F.tex(S.M) },
+        { m: '\\min\\limits_{' + SEG + '} f(x) = f(' + F.tex(S.xm) + ') = ' + F.tex(S.m) }
+      ],
+      plan: [{ t: 'Из вычисленных значений выберите наибольшее и наименьшее.' }],
+      why: 'Функция, непрерывная на отрезке, достигает на нём наибольшего и наименьшего значения.'
+    };
+
+    // ловушки: считаем по целым числам
+    var fe = [fv(M.cs, S.a), fv(M.cs, S.b)];
+    var fc = [];
+    for (i = 0; i < S.ins.length; i++) fc.push(fv(M.cs, S.ins[i]));
+    var fa = [fe[0], fe[1]];
+    for (i = 0; i < S.ins.length; i++) fa.push(fv(M.cs, S.ins[i]));
+    fa.push(fv(M.cs, M.x1));
+    fa.push(fv(M.cs, M.x2));
+    function mx(arr) {
+      var v = arr[0];
+      for (var i = 1; i < arr.length; i++) if (arr[i] > v) v = arr[i];
+      return v;
+    }
+    function mn(arr) {
+      var v = arr[0];
+      for (var i = 1; i < arr.length; i++) if (arr[i] < v) v = arr[i];
+      return v;
+    }
+    var list = [];
+    var used = [[], []];
+    function add(i, v, q) {
+      var vv = nz(v);
+      var right = (i === 0) ? S.M : S.m;
+      if (vv === right) return;
+      for (var j = 0; j < used[i].length; j++) if (used[i][j] === vv) return;
+      used[i].push(vv);
+      list.push({ a: i, v: F.make(vv), q: q });
+    }
+    add(0, mx(fe), 'Наибольшее значение может достигаться и внутри отрезка. Вы вычислили значения в критических точках?');
+    add(0, mx(fc), 'Сравните значения в критических точках со значениями на концах отрезка. Вы вычислили $f$ на концах?');
+    if (kind === 'one') add(0, mx(fa), 'Все ли точки, в которых вы сравнивали значения, принадлежат отрезку?');
+    add(1, mn(fe), 'Наименьшее значение может достигаться и внутри отрезка. Вы вычислили значения в критических точках?');
+    add(1, mn(fc), 'Сравните значения в критических точках со значениями на концах отрезка. Вы вычислили $f$ на концах?');
+    if (kind === 'one') add(1, mn(fa), 'Все ли точки, в которых вы сравнивали значения, принадлежат отрезку?');
+
+    // промежуточные числа
+    var mids = [];
+    var usedM = [];
+    function addMid(name, tex, v) {
+      var vv = nz(v);
+      if (vv === 0) return;
+      if (vv === S.M || vv === S.m) return;
+      for (var i = 0; i < usedM.length; i++) if (usedM[i] === vv) return;
+      usedM.push(vv);
+      mids.push({ name: name, tex: tex, v: F.make(vv) });
+    }
+    for (i = 0; i < S.pts.length; i++) {
+      var x = S.pts[i];
+      var nm;
+      if (x === S.a) nm = 'значение на левом конце отрезка';
+      else if (x === S.b) nm = 'значение на правом конце отрезка';
+      else nm = 'значение в критической точке';
+      addMid(nm, 'f(' + F.tex(x) + ')', fv(M.cs, x));
+    }
+    if (kind === 'one') addMid('значение в критической точке вне отрезка', 'f(' + F.tex(S.o) + ')', fv(M.cs, S.o));
+    addMid('дискриминант', 'D', M.D);
+
+    return {
+      text: 'Найдите наибольшее и наименьшее значения функции $f(x)$ на отрезке.',
+      given: ['f(x) = ' + lin(M.cs, ['x^3', 'x^2', 'x', '']), 'x \\in ' + SEG],
+      ask: ask,
+      steps: steps12(M).concat([step3, step4, step5]),
+      traps: list,
+      mids: mids
+    };
+  }
+
+  return {
+    tasks: {
+      extr: {
+        title: 'Экстремумы функции',
+        sub: 'точки максимума и минимума',
+        group: 'Производная',
+        gen: genExtr
+      },
+      minmax: {
+        title: 'Наибольшее и наименьшее значение',
+        sub: 'на отрезке',
+        group: 'Производная',
+        gen: genMinmax
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT15 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // ---------- списки чисел для подбора ----------
+  var NZ2 = [-2, -1, 1, 2];
+  var NZ3 = [-3, -2, -1, 1, 2, 3];
+  var NZ4 = [-4, -3, -2, -1, 1, 2, 3, 4];
+
+  // ---------- вспомогательные записи ----------
+
+  // степень x для целого j >= 1
+  function mono(j) {
+    return j === 1 ? 'x' : 'x^' + j;
+  }
+
+  // многочлен с целыми коэффициентами
+  function lin(cs, vs) {
+    var out = '';
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var v = vs[i];
+      var body;
+      if (v === '') body = String(Math.abs(c));
+      else if (Math.abs(c) === 1) body = v;
+      else body = String(Math.abs(c)) + v;
+      if (out === '') out = (c < 0 ? '-' : '') + body;
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // многочлен с дробными коэффициентами
+  function flin(es, js) {
+    var out = '';
+    for (var i = 0; i < es.length; i++) {
+      var e = es[i];
+      if (e.n === 0) continue;
+      var j = js[i];
+      var body;
+      if (Math.abs(e.n) === 1 && e.d === 1) body = mono(j);
+      else if (e.d === 1) body = String(Math.abs(e.n)) + mono(j);
+      else body = '\\dfrac{' + Math.abs(e.n) + '}{' + e.d + '}' + mono(j);
+      if (out === '') out = (e.n < 0 ? '-' : '') + body;
+      else out += (e.n > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // почленное интегрирование, запись до упрощения
+  function term(cs, js) {
+    var out = '';
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var j = js[i];
+      var body;
+      if (j === 1) body = Math.abs(c) === 1 ? 'x' : String(Math.abs(c)) + 'x';
+      else if (Math.abs(c) === 1) body = '\\dfrac{x^' + j + '}{' + j + '}';
+      else body = String(Math.abs(c)) + ' \\cdot \\dfrac{x^' + j + '}{' + j + '}';
+      if (out === '') out = (c < 0 ? '-' : '') + body;
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // подстановка целого x0 в многочлен с целыми коэффициентами
+  function subTex(cs, x0) {
+    var out = '';
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (c === 0) continue;
+      var q = cs.length - 1 - i;
+      var body;
+      if (q === 0) body = String(Math.abs(c));
+      else {
+        var P = q === 1 ? F.texP(x0) : F.texP(x0) + '^' + q;
+        body = Math.abs(c) === 1 ? P : String(Math.abs(c)) + ' \\cdot ' + P;
+      }
+      if (out === '') out = (c < 0 ? '-' : '') + body;
+      else out += (c > 0 ? ' + ' : ' - ') + body;
+    }
+    return out === '' ? '0' : out;
+  }
+
+  // значение многочлена с целыми коэффициентами в целой точке
+  function valTex(name, cs, x0) {
+    var v = 0;
+    for (var i = 0; i < cs.length; i++) {
+      var q = cs.length - 1 - i;
+      v += cs[i] * Math.pow(x0, q);
+    }
+    var sub = subTex(cs, x0);
+    var onlyLast = true;
+    for (var k = 0; k < cs.length - 1; k++) if (cs[k] !== 0) onlyLast = false;
+    if (x0 === 0 || onlyLast || sub === F.tex(v) || sub === F.texP(v)) {
+      return name + '(' + F.tex(x0) + ') = ' + F.tex(v);
+    }
+    return name + '(' + F.tex(x0) + ') = ' + sub + ' = ' + F.tex(v);
+  }
+
+  // ЧИСЛО (дробь): сумма e*x0^j по всем слагаемым
+  function fval(es, js, x0) {
+    var V = F.make(0);
+    for (var i = 0; i < es.length; i++) {
+      V = F.add(V, F.mul(es[i], F.make(Math.pow(x0, js[i]))));
+    }
+    return V;
+  }
+
+  // СТРОКА TeX с подстановкой в первообразную с дробными коэффициентами
+  function valF(name, es, js, x0) {
+    var V = F.make(0);
+    var Sub = '';
+    var Vals = [];
+    for (var i = 0; i < es.length; i++) {
+      var e = es[i];
+      if (e.n === 0) continue;
+      var j = js[i];
+      var P = j === 1 ? F.texP(x0) : F.texP(x0) + '^' + j;
+      var body;
+      if (Math.abs(e.n) === 1 && e.d === 1) body = P;
+      else if (e.d === 1) body = String(Math.abs(e.n)) + ' \\cdot ' + P;
+      else body = '\\dfrac{' + Math.abs(e.n) + '}{' + e.d + '} \\cdot ' + P;
+      if (Sub === '') Sub = (e.n < 0 ? '-' : '') + body;
+      else Sub += (e.n > 0 ? ' + ' : ' - ') + body;
+      V = F.add(V, F.mul(e, F.make(Math.pow(x0, j))));
+      Vals.push(F.mul(e, F.make(Math.pow(x0, j))));
+    }
+    if (x0 === 0) return name + '(0) = 0';
+    if (Vals.length >= 2) {
+      return name + '(' + F.tex(x0) + ') = ' + Sub + ' = ' + F.sumTex(Vals) + ' = ' + F.tex(V);
+    }
+    return name + '(' + F.tex(x0) + ') = ' + Sub + ' = ' + F.tex(V);
+  }
+
+  // подстановка целого x0 в выражение p*x + q
+  function subLin(p, q, x0) {
+    var first;
+    if (x0 === 0) {
+      first = Math.abs(p) === 1 ? '0' : String(p) + ' \\cdot 0';
+    } else if (p === 1) {
+      first = F.tex(x0);
+    } else if (p === -1) {
+      first = '-' + F.texP(x0);
+    } else {
+      first = String(p) + ' \\cdot ' + F.texP(x0);
+    }
+    return first + (q > 0 ? ' + ' + q : ' - ' + Math.abs(q));
+  }
+
+  // ---------- общие проверки ----------
+
+  // |дробь| <= limit
+  function absLe(x, limit) {
+    return Math.abs(x.n) <= limit * x.d;
+  }
+
+  function nzCount(cs) {
+    var k = 0;
+    for (var i = 0; i < cs.length; i++) if (cs[i] !== 0) k++;
+    return k;
+  }
+
+  // ---------- задача defint ----------
+
+  function tryPoly(R) {
+    var deg = R.pick([2, 3]);
+    var c3, c2, c1, c0;
+    if (deg === 3) {
+      c3 = R.pick(NZ2);
+      c2 = R.int(-3, 3);
+      c1 = R.int(-4, 4);
+      c0 = R.int(-4, 4);
+    } else {
+      c3 = 0;
+      c2 = R.pick(NZ3);
+      c1 = R.int(-5, 5);
+      c0 = R.int(-5, 5);
+    }
+    var a = R.int(-2, 2);
+    var len = R.int(1, 3);
+    var b = a + len;
+
+    var cs = deg === 3 ? [c3, c2, c1, c0] : [c2, c1, c0];
+    var js = deg === 3 ? [4, 3, 2, 1] : [3, 2, 1];
+    var vs = deg === 3 ? ['x^3', 'x^2', 'x', ''] : ['x^2', 'x', ''];
+    var es = [];
+    for (var i = 0; i < cs.length; i++) es.push(F.make(cs[i], js[i]));
+
+    var Fb = fval(es, js, b);
+    var Fa = fval(es, js, a);
+    var I = F.sub(Fb, Fa);
+
+    if (nzCount(cs) < 2) return null;
+    if (F.isZero(I)) return null;
+    if (I.d > 6) return null;
+    if (!absLe(I, 60)) return null;
+    if (!absLe(Fb, 120)) return null;
+    if (!absLe(Fa, 120)) return null;
+
+    return {
+      kind: 'poly', deg: deg, cs: cs, js: js, vs: vs, es: es,
+      a: a, b: b, Fb: Fb, Fa: Fa, I: I
+    };
+  }
+
+  function fallbackPoly() {
+    var cs = [2, -3, 1];
+    var js = [3, 2, 1];
+    var vs = ['x^2', 'x', ''];
+    var es = [F.make(2, 3), F.make(-3, 2), F.make(1)];
+    var Fb = fval(es, js, 2);
+    var Fa = fval(es, js, 1);
+    return {
+      kind: 'poly', deg: 2, cs: cs, js: js, vs: vs, es: es,
+      a: 1, b: 2, Fb: Fb, Fa: Fa, I: F.sub(Fb, Fa)
+    };
+  }
+
+  function tryLin(R) {
+    var n = R.pick([2, 3]);
+    var p = R.pick(NZ3);
+    var q = R.pick(NZ4);
+    var a = R.int(-2, 2);
+    var len = R.int(1, 3);
+    var b = a + len;
+
+    var N1 = n + 1;
+    var Dn = p * N1;
+    var Ua = p * a + q;
+    var Ub = p * b + q;
+    var Fb = F.make(Math.pow(Ub, N1), Dn);
+    var Fa = F.make(Math.pow(Ua, N1), Dn);
+    var I = F.sub(Fb, Fa);
+
+    if (Math.abs(Ua) > 4 || Math.abs(Ub) > 4) return null;
+    if (F.isZero(I)) return null;
+    if (I.d > 6) return null;
+    if (!absLe(I, 60)) return null;
+    if (!absLe(Fb, 120)) return null;
+    if (!absLe(Fa, 120)) return null;
+
+    return {
+      kind: 'lin', n: n, p: p, q: q, N1: N1, Dn: Dn,
+      a: a, b: b, Fb: Fb, Fa: Fa, I: I
+    };
+  }
+
+  function fallbackLin() {
+    var N1 = 3;
+    var Dn = 6;
+    var Fb = F.make(9, 2);
+    var Fa = F.make(1, 6);
+    return {
+      kind: 'lin', n: 2, p: 2, q: -1, N1: N1, Dn: Dn,
+      a: 1, b: 2, Fb: Fb, Fa: Fa, I: F.sub(Fb, Fa)
+    };
+  }
+
+  // запись F(x0) для вида lin
+  function valLinTex(x0, p, q, N1, Dn, Fv) {
+    var U = p * x0 + q;
+    var W = Math.pow(U, N1);
+    var ad = Math.abs(Dn);
+    var sg = Dn < 0 ? '-' : '';
+    var Mid = '';
+    if (U !== 0 && gcd(Math.abs(W), ad) > 1) {
+      Mid = (Fv.n < 0 ? '-' : '') + '\\dfrac{' + Math.abs(W) + '}{' + ad + '} = ';
+    }
+    return 'F(' + F.tex(x0) + ') = ' + sg + '\\dfrac{(' + subLin(p, q, x0) + ')^' + N1 + '}{' + ad + '}' +
+      ' = ' + sg + '\\dfrac{' + F.texP(U) + '^' + N1 + '}{' + ad + '}' + ' = ' + Mid + F.tex(Fv);
+  }
+
+  function genDefint(R) {
+    var kind = R.pick(['poly', 'lin']);
+    var c = null;
+    for (var t = 0; t < 200; t++) {
+      c = kind === 'poly' ? tryPoly(R) : tryLin(R);
+      if (c) break;
+    }
+    if (!c) c = kind === 'poly' ? fallbackPoly() : fallbackLin();
+
+    var A = F.tex(c.a);
+    var B = F.tex(c.b);
+    var Fx, Lf = '', Lu = '', sg = '';
+    if (c.kind === 'poly') {
+      Lf = lin(c.cs, c.vs);
+      Fx = flin(c.es, c.js);
+    } else {
+      Lu = lin([c.p, c.q], ['x', '']);
+      sg = c.Dn < 0 ? '-' : '';
+      Fx = sg + '\\dfrac{(' + Lu + ')^' + c.N1 + '}{' + Math.abs(c.Dn) + '}';
+    }
+
+    var text = 'Вычислите определённый интеграл.';
+    var given = c.kind === 'poly'
+      ? ['I = \\int_{' + A + '}^{' + B + '} (' + Lf + ')\\,dx']
+      : ['I = \\int_{' + A + '}^{' + B + '} (' + Lu + ')^' + c.n + '\\,dx'];
+    var ask = [{ kind: 'frac', s: 'I', n: 'Значение интеграла', v: c.I }];
+
+    // шаг 1
+    var step1;
+    if (c.kind === 'poly') {
+      step1 = {
+        h: 'Первообразная',
+        lines: [
+          { t: 'Интегрируем почленно, постоянную $C$ не пишем:' },
+          { m: 'F(x) = ' + term(c.cs, c.js) + ' = ' + Fx }
+        ],
+        plan: [{ m: '\\int x^n\\,dx = \\dfrac{x^{n+1}}{n+1} + C, \\quad \\int k\\,dx = kx + C' }],
+        why: 'Для формулы Ньютона–Лейбница подходит любая первообразная, поэтому берём $C = 0$.',
+        watch: 'Показатель увеличивается на 1, и на новый показатель делят.'
+      };
+    } else {
+      var first1 = c.p === 1
+        ? { m: 'F(x) = ' + Fx }
+        : { m: 'F(x) = \\dfrac{(' + Lu + ')^' + c.N1 + '}{' + F.texP(c.p) + ' \\cdot ' + c.N1 + '} = ' + Fx };
+      step1 = {
+        h: 'Первообразная',
+        lines: [
+          { t: 'Под интегралом степень линейного выражения. Интегрируем по формуле, постоянную $C$ не пишем:' },
+          first1
+        ],
+        plan: [{ m: '\\int (px + q)^n\\,dx = \\dfrac{(px + q)^{n+1}}{p(n+1)} + C' }],
+        why: 'Множитель $\\dfrac{1}{p}$ появляется потому, что $d(px + q) = p\\,dx$. Постоянную берём $C = 0$.',
+        watch: 'Кроме нового показателя, делят ещё на коэффициент при $x$ внутри скобки.'
+      };
+    }
+
+    var steps = [
+      step1,
+      {
+        h: 'Формула Ньютона–Лейбница',
+        lines: [{ m: 'I = \\left(' + Fx + '\\right)\\Big|_{' + A + '}^{' + B + '} = F(' + B + ') - F(' + A + ')' }],
+        plan: [{ m: '\\int_a^b f(x)\\,dx = F(x)\\Big|_a^b = F(b) - F(a)' }],
+        why: 'Определённый интеграл равен разности значений первообразной в верхнем и нижнем пределах.'
+      },
+      {
+        h: 'Значение в верхнем пределе',
+        lines: [{ m: c.kind === 'poly' ? valF('F', c.es, c.js, c.b) : valLinTex(c.b, c.p, c.q, c.N1, c.Dn, c.Fb) }],
+        plan: [{ t: 'Подставьте верхний предел $b$ в первообразную $F(x)$.' }],
+        why: 'Это значение будет уменьшаемым в формуле Ньютона–Лейбница.',
+        watch: 'Отрицательное число подставляйте в скобках, особенно под степенью.'
+      },
+      {
+        h: 'Значение в нижнем пределе',
+        lines: [{ m: c.kind === 'poly' ? valF('F', c.es, c.js, c.a) : valLinTex(c.a, c.p, c.q, c.N1, c.Dn, c.Fa) }],
+        plan: [{ t: 'Подставьте нижний предел $a$ в ту же первообразную.' }],
+        why: 'Это значение будет вычитаемым в формуле Ньютона–Лейбница.',
+        watch: 'Отрицательное число подставляйте в скобках, особенно под степенью.'
+      },
+      {
+        h: 'Разность значений',
+        lines: [{ m: 'I = F(' + B + ') - F(' + A + ') = ' + F.tex(c.Fb) + ' - ' + F.texP(c.Fa) + ' = ' + F.tex(c.I) }],
+        plan: [{ m: 'I = F(b) - F(a)' }],
+        why: 'Порядок важен: если поменять пределы местами, интеграл сменит знак.',
+        watch: 'Из значения в верхнем пределе вычитают значение в нижнем, а не наоборот.'
+      }
+    ];
+
+    // ловушки
+    var traps = [];
+    function addTrap(v, q) {
+      if (F.eq(v, c.I)) return;
+      for (var i = 0; i < traps.length; i++) if (F.eq(traps[i].v, v)) return;
+      traps.push({ a: 0, v: v, q: q });
+    }
+    addTrap(F.sub(c.Fa, c.Fb),
+      'По формуле Ньютона–Лейбница из значения в верхнем пределе вычитают значение в нижнем. В каком порядке вычитали вы?');
+    addTrap(F.add(c.Fb, c.Fa),
+      'Какой знак стоит между $F(b)$ и $F(a)$ в формуле Ньютона–Лейбница?');
+    if (c.kind === 'poly') {
+      var Gb = 0, Ga = 0;
+      for (var i = 0; i < c.cs.length; i++) {
+        Gb += c.cs[i] * Math.pow(c.b, c.js[i]);
+        Ga += c.cs[i] * Math.pow(c.a, c.js[i]);
+      }
+      addTrap(F.make(Gb - Ga),
+        'При интегрировании степени показатель увеличивается на 1, и на новый показатель делят. Вы разделили?');
+      if (c.cs[c.cs.length - 1] !== 0) {
+        addTrap(F.sub(c.I, F.make(c.cs[c.cs.length - 1] * (c.b - c.a))),
+          'Чему равна первообразная числа без $x$? Проверьте это слагаемое в $F(x)$.');
+      }
+    } else {
+      addTrap(F.make(c.N1 * c.I.n, c.I.d),
+        'При интегрировании степени показатель увеличивается на 1, и на новый показатель делят. Вы разделили?');
+      addTrap(F.mul(F.make(c.p), c.I),
+        'Продифференцируйте свою первообразную как сложную функцию. Не появляется ли лишний множитель из скобки?');
+    }
+
+    // промежуточные числа
+    var mids = [];
+    function addMid(name, tex, v) {
+      if (v.n === 0) return;
+      if (F.eq(v, c.I)) return;
+      for (var i = 0; i < mids.length; i++) if (F.eq(mids[i].v, v)) return;
+      mids.push({ name: name, tex: tex, v: v });
+    }
+    addMid('значение первообразной в верхнем пределе', 'F(b)', c.Fb);
+    addMid('значение первообразной в нижнем пределе', 'F(a)', c.Fa);
+
+    return {
+      text: text,
+      given: given,
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ---------- задача area ----------
+
+  function tryArea(R) {
+    var A = R.pick([1, -1, 2]);
+    var x1 = R.int(-4, 3);
+    var d = R.int(2, 5);
+    var k = R.int(-3, 3);
+    var m = R.int(-5, 5);
+    var x2 = x1 + d;
+    var s = x1 + x2;
+    var P = x1 * x2;
+    var B = k - A * s;
+    var C = m + A * P;
+
+    var aA = Math.abs(A);
+    var h2 = -aA, h1 = aA * s, h0 = -aA * P;
+    var hs = [h2, h1, h0];
+    var hj = [3, 2, 1];
+    var he = [F.make(h2, 3), F.make(h1, 2), F.make(h0)];
+    var Hb = fval(he, hj, x2);
+    var Ha = fval(he, hj, x1);
+    var S = F.sub(Hb, Ha);
+
+    if (x2 > 5) return null;
+    if (k === 0 && m === 0) return null;
+    if (Math.abs(B) > 10) return null;
+    if (Math.abs(C) > 15) return null;
+    if (!absLe(Hb, 200)) return null;
+    if (!absLe(Ha, 200)) return null;
+    if (!F.eq(S, F.make(aA * d * d * d, 6))) return null;
+
+    return { A: A, x1: x1, x2: x2, d: d, k: k, m: m, s: s, P: P, B: B, C: C, aA: aA,
+      hs: hs, hj: hj, he: he, Hb: Hb, Ha: Ha, S: S };
+  }
+
+  function fallbackArea() {
+    var A = 1, x1 = -1, d = 3, k = 1, m = 1;
+    var x2 = x1 + d;
+    var s = x1 + x2;
+    var P = x1 * x2;
+    var B = k - A * s;
+    var C = m + A * P;
+    var aA = 1;
+    var hs = [-1, 1, 2];
+    var hj = [3, 2, 1];
+    var he = [F.make(-1, 3), F.make(1, 2), F.make(2)];
+    var Hb = fval(he, hj, x2);
+    var Ha = fval(he, hj, x1);
+    return { A: A, x1: x1, x2: x2, d: d, k: k, m: m, s: s, P: P, B: B, C: C, aA: aA,
+      hs: hs, hj: hj, he: he, Hb: Hb, Ha: Ha, S: F.sub(Hb, Ha) };
+  }
+
+  function genArea(R) {
+    var c = null;
+    for (var t = 0; t < 200; t++) {
+      c = tryArea(R);
+      if (c) break;
+    }
+    if (!c) c = fallbackArea();
+
+    var Lp = lin([c.A, c.B, c.C], ['x^2', 'x', '']);
+    var Lg = lin([c.k, c.m], ['x', '']);
+    var Lh = lin(c.hs, ['x^2', 'x', '']);
+    var X1 = F.tex(c.x1);
+    var X2 = F.tex(c.x2);
+    var xt = c.x1 + 1;
+
+    var text = 'Найдите площадь фигуры, ограниченной параболой и прямой. Введите также абсциссы точек пересечения $x_1 < x_2$.';
+    var given = ['y = ' + Lp, 'y = ' + Lg];
+    var ask = [
+      { kind: 'frac', s: 'x_1', n: 'Абсцисса левой точки пересечения x₁', v: F.make(c.x1) },
+      { kind: 'frac', s: 'x_2', n: 'Абсцисса правой точки пересечения x₂', v: F.make(c.x2) },
+      { kind: 'frac', s: 'S', n: 'Площадь фигуры', v: c.S }
+    ];
+
+    // шаг 1
+    var lines1 = [
+      { t: 'Обозначим $f(x) = ' + Lp + '$ (парабола) и $g(x) = ' + Lg + '$ (прямая). Приравниваем:' },
+      { m: Lp + ' = ' + Lg },
+      { t: 'Переносим всё в левую часть:' },
+      { m: lin([c.A, -c.A * c.s, c.A * c.P], ['x^2', 'x', '']) + ' = 0' }
+    ];
+    if (c.A === 2) lines1.push({ t: 'Делим обе части на 2:' });
+    if (c.A === -1) lines1.push({ t: 'Умножаем обе части на $-1$:' });
+    if (c.A !== 1) lines1.push({ m: lin([1, -c.s, c.P], ['x^2', 'x', '']) + ' = 0' });
+    lines1.push({ m: 'D = ' + F.texP(-c.s) + '^2 - 4 \\cdot ' + F.texP(c.P) + ' = ' + F.tex(c.d * c.d) });
+    lines1.push({ m: 'x_1 = \\dfrac{' + F.tex(c.s) + ' - ' + c.d + '}{2} = ' + X1 +
+      ', \\quad x_2 = \\dfrac{' + F.tex(c.s) + ' + ' + c.d + '}{2} = ' + X2 });
+
+    // шаг 2
+    var lines2 = [
+      { t: 'Возьмём точку внутри отрезка, например $x = ' + F.tex(xt) + '$:' },
+      { m: valTex('f', [c.A, c.B, c.C], xt) },
+      { m: valTex('g', [c.k, c.m], xt) },
+      c.A > 0
+        ? { t: 'Значение прямой больше: на отрезке $[' + X1 + '; ' + X2 + ']$ прямая лежит выше параболы.' }
+        : { t: 'Значение параболы больше: на отрезке $[' + X1 + '; ' + X2 + ']$ парабола лежит выше прямой.' }
+    ];
+
+    // шаг 3
+    var lines3 = c.A > 0
+      ? [
+        { m: 'S = \\int_{' + X1 + '}^{' + X2 + '} \\bigl(g(x) - f(x)\\bigr)\\,dx' },
+        { m: 'g(x) - f(x) = (' + Lg + ') - (' + Lp + ') = ' + Lh }
+      ]
+      : [
+        { m: 'S = \\int_{' + X1 + '}^{' + X2 + '} \\bigl(f(x) - g(x)\\bigr)\\,dx' },
+        { m: 'f(x) - g(x) = (' + Lp + ') - (' + Lg + ') = ' + Lh }
+      ];
+
+    // шаг 6
+    var N = c.aA * c.d * c.d * c.d;
+    var Body = c.aA === 1 ? String(c.d) : '2 \\cdot ' + c.d;
+    var Mid6 = gcd(N, 6) > 1 ? '\\dfrac{' + N + '}{6} = ' : '';
+
+    var steps = [
+      {
+        h: 'Точки пересечения',
+        lines: lines1,
+        plan: [{ t: 'Приравняйте правые части, перенесите всё в одну сторону и решите квадратное уравнение.' }],
+        why: 'Абсциссы точек пересечения графиков станут пределами интегрирования.',
+        watch: 'Корни запишите по возрастанию: $x_1 < x_2$.'
+      },
+      {
+        h: 'Какая функция выше',
+        lines: lines2,
+        plan: [{ t: 'Подставьте любую точку между $x_1$ и $x_2$ в обе функции и сравните значения.' }],
+        why: 'Между точками пересечения разность $f(x) - g(x)$ не обращается в ноль, поэтому внутри отрезка одна и та же функция всё время выше. Из верхней функции вычитают нижнюю, чтобы площадь была положительной.',
+        watch: 'Сравнивайте значения внутри отрезка, а не на концах: на концах функции равны.'
+      },
+      {
+        h: 'Интеграл разности',
+        lines: lines3,
+        plan: [{ m: 'S = \\int_{x_1}^{x_2} \\bigl(y_{\\text{верх}}(x) - y_{\\text{низ}}(x)\\bigr)\\,dx' }],
+        why: 'Площадь между графиками равна интегралу от разности верхней и нижней функций.',
+        watch: 'Скобку после минуса раскрывайте со сменой всех знаков.'
+      },
+      {
+        h: 'Первообразная',
+        lines: [
+          { t: 'Интегрируем разность почленно, постоянную $C$ не пишем:' },
+          { m: 'H(x) = ' + term(c.hs, c.hj) + ' = ' + flin(c.he, c.hj) }
+        ],
+        plan: [{ m: '\\int x^n\\,dx = \\dfrac{x^{n+1}}{n+1} + C, \\quad \\int k\\,dx = kx + C' }],
+        why: 'Для формулы Ньютона–Лейбница подходит любая первообразная, поэтому берём $C = 0$.',
+        watch: 'Показатель увеличивается на 1, и на новый показатель делят.'
+      },
+      {
+        h: 'Подстановка пределов',
+        lines: [
+          { m: valF('H', c.he, c.hj, c.x2) },
+          { m: valF('H', c.he, c.hj, c.x1) },
+          { m: 'S = H(' + X2 + ') - H(' + X1 + ') = ' + F.tex(c.Hb) + ' - ' + F.texP(c.Ha) + ' = ' + F.tex(c.S) }
+        ],
+        plan: [{ m: 'S = H(x_2) - H(x_1)' }],
+        why: 'Площадь равна разности значений первообразной в правом и левом концах отрезка.',
+        watch: 'Отрицательный предел подставляйте в скобках, особенно под степенью.'
+      },
+      {
+        h: 'Проверка',
+        lines: [
+          { t: 'Для параболы и прямой есть готовая формула, где $a$ это коэффициент при $x^2$:' },
+          { m: 'S = \\dfrac{|a|\\,(x_2 - x_1)^3}{6} = \\dfrac{' + Body + '^3}{6} = ' + Mid6 + F.tex(c.S) },
+          { t: 'Результаты совпали.' }
+        ],
+        plan: [{ m: 'S = \\dfrac{|a|\\,(x_2 - x_1)^3}{6}' }],
+        why: 'При $t = x - x_1$ и $d = x_2 - x_1$ разность равна $|a|\\,t(d - t)$, а её интеграл от $0$ до $d$ равен $\\dfrac{|a|\\,d^3}{6}$. Формула помогает быстро проверить ответ.'
+      }
+    ];
+
+    // ловушки
+    var traps = [];
+    function addTrap(a, v, q) {
+      if (F.eq(v, ask[a].v)) return;
+      for (var i = 0; i < traps.length; i++) {
+        if (traps[i].a === a && F.eq(traps[i].v, v)) return;
+      }
+      traps.push({ a: a, v: v, q: q });
+    }
+    var qSwap = '$x_1$ это левая точка пересечения, то есть меньшее число. Не перепутали?';
+    var qSign = 'Подставьте свою абсциссу в уравнения параболы и прямой: совпадают ли значения $y$?';
+    addTrap(0, F.make(c.x2), qSwap);
+    addTrap(1, F.make(c.x1), qSwap);
+    addTrap(0, F.make(-c.x2), qSign);
+    addTrap(1, F.make(-c.x1), qSign);
+    addTrap(2, F.neg(c.S),
+      'Площадь не может быть отрицательной. Какая функция выше на отрезке и что из чего вы вычитали?');
+    addTrap(2, F.add(c.Hb, c.Ha),
+      'Какой знак стоит между $H(x_2)$ и $H(x_1)$ в формуле Ньютона–Лейбница?');
+    var G2 = 0, G1 = 0;
+    for (var i = 0; i < c.hs.length; i++) {
+      G2 += c.hs[i] * Math.pow(c.x2, c.hj[i]);
+      G1 += c.hs[i] * Math.pow(c.x1, c.hj[i]);
+    }
+    addTrap(2, F.make(G2 - G1),
+      'При интегрировании степени показатель увеличивается на 1, и на новый показатель делят. Вы разделили?');
+    if (c.A === 2) {
+      addTrap(2, F.make(c.d * c.d * c.d, 6),
+        'Если вы поделили разность функций на 2, как в уравнении для корней, где вы учли множитель 2 перед интегралом?');
+    }
+
+    // промежуточные числа
+    var mids = [];
+    function addMid(name, tex, v) {
+      if (v.n === 0) return;
+      if (F.eq(v, ask[0].v) || F.eq(v, ask[1].v) || F.eq(v, ask[2].v)) return;
+      for (var i = 0; i < mids.length; i++) if (F.eq(mids[i].v, v)) return;
+      mids.push({ name: name, tex: tex, v: v });
+    }
+    addMid('дискриминант', 'D', F.make(c.d * c.d));
+    addMid('первообразная в правом конце', 'H(x_2)', c.Hb);
+    addMid('первообразная в левом конце', 'H(x_1)', c.Ha);
+
+    return {
+      text: text,
+      given: given,
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ---------- НОД ----------
+  function gcd(a, b) {
+    a = Math.abs(a);
+    b = Math.abs(b);
+    while (b !== 0) {
+      var t = a % b;
+      a = b;
+      b = t;
+    }
+    return a;
+  }
+
+  return {
+    tasks: {
+      defint: {
+        title: 'Определённый интеграл',
+        sub: 'формула Ньютона–Лейбница',
+        group: 'Интегралы',
+        gen: genDefint
+      },
+      area: {
+        title: 'Площадь фигуры',
+        sub: 'между параболой и прямой',
+        group: 'Интегралы',
+        gen: genArea
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt5.js', './mt6.js', './mt7.js', './mt8.js', './mt10.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
+    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt5.js', './mt6.js', './mt7.js', './mt8.js', './mt10.js', './mt12.js', './mt13.js', './mt14.js', './mt15.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
     module.exports = factory(require('./mfrac.js'), mods);
-  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT5, root.VuzMT6, root.VuzMT7, root.VuzMT8, root.VuzMT10]);
+  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT5, root.VuzMT6, root.VuzMT7, root.VuzMT8, root.VuzMT10, root.VuzMT12, root.VuzMT13, root.VuzMT14, root.VuzMT15]);
 })(typeof self !== 'undefined' ? self : this, function (F, mods) {
   'use strict';
 
@@ -7378,10 +9679,10 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
       if (found) {
         h += '<div class="midres ok"><b>' + esc(st.midQ) + ':</b> да, это ' + esc(found.name) + ' ' + tex(found.tex) + '</div>';
       } else {
-        h += '<div class="midres"><b>' + esc(st.midQ) + ':</b> такого числа в решении нет. Проверьте предыдущие действия.</div>';
+        h += '<div class="midres"><b>' + esc(st.midQ) + ':</b> такого числа нет среди проверяемых. Проверяются не все вспомогательные числа (произведения, суммы, ноль). Если это важный шаг решения, проверьте предыдущие действия.</div>';
       }
     }
-    h += '<div class="hint">Введите любое число из своего расчёта, например минор. Приложение скажет, есть ли оно в решении.</div></div>';
+    h += '<div class="hint">Введите любое число из своего расчёта. Приложение скажет, есть ли оно в решении.</div></div>';
     return h;
   }
 
@@ -7844,7 +10145,27 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     catch (e) { return esc(src); }
   }
   function rich(text) { // текст с формулами между знаками $
-    return text.split('$').map((part, i) => (i % 2 ? tex(part, false) : esc(part))).join('');
+    const parts = text.split('$');
+    const PUNCT = '.,:;!?)»';
+    let out = '';
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2) { // формула: не рвём её переносом и тянем в тот же span препинание сразу после неё
+        let tail = '';
+        const next = parts[i + 1];
+        if (typeof next === 'string') {
+          let j = 0;
+          while (j < next.length && PUNCT.indexOf(next.charAt(j)) !== -1) j++;
+          if (j > 0) {
+            tail = esc(next.slice(0, j));
+            parts[i + 1] = next.slice(j);
+          }
+        }
+        out += '<span style="white-space:nowrap">' + tex(parts[i], false) + tail + '</span>';
+      } else {
+        out += esc(parts[i]);
+      }
+    }
+    return out;
   }
   function plainSym(s) {
     return s.replace(/\\text\{([^}]*)\}/g, '$1').replace(/\\cos\\varphi/g, 'cos φ').replace(/\\varphi/g, 'φ').replace(/\\eta/g, 'η')
@@ -8228,7 +10549,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     const n = window.VuzMTrain ? window.VuzMTrain.tasks.length : 0, n10 = n % 10, n100 = n % 100;
     const word = n10 === 1 && n100 !== 11 ? 'тип задач' : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'типа задач' : 'типов задач';
     let h = subjTabs(true) + '<div class="hero"><div class="kicker">Сам решил.exe</div><h1>Высшая математика</h1>' + mascot('idle')
-      + '<p>Задачи первого курса: матрицы и системы, векторы, прямые, плоскости и кривые. Введите ответ, приложение проверит его и подскажет, на каком шаге ошибка.</p>'
+      + '<p>Задачи первого курса: матрицы и системы, векторы, прямые, плоскости, кривые, пределы, производные и интегралы. Введите ответ, приложение проверит его и подскажет, на каком шаге ошибка.</p>'
       + '<div class="chips"><span class="chip">' + n + ' ' + word + '</span><span class="chip">решение по шагам</span><span class="chip">подсказки</span></div></div>';
     const total = MUI.solved();
     if (total) h += '<div class="stats home">В тренировке решено задач: <b>' + total + '</b></div>';
@@ -8485,7 +10806,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
   const splitTop = Train.splitTop;
   function wrapTex(src) { // длинную формулу переносим: сначала по запятым, потом по знакам равенства
     const lines = [];
-    splitTop(src, [',\\qquad ', ',\\quad ']).forEach((part) => {
+    splitTop(src, [', \\qquad ', ', \\quad ', ',\\qquad ', ',\\quad ']).forEach((part) => {
       const eq = splitTop(part, [' = ']);
       if (eq.length < 3) { lines.push(eq.length === 2 ? eq[0] + ' &= ' + eq[1] : '&' + part); return; }
       lines.push(eq[0] + ' &= ' + eq[1]);
