@@ -534,10 +534,60 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
   function parseNum(x) {
     if (typeof x === 'number') return isFinite(x) ? x : NaN;
     if (x === undefined || x === null) return NaN;
-    const s = String(x).trim().replace(/\s+/g, '').replace(',', '.').replace('−', '-');
+    const s = normNum(String(x));
     if (s === '') return NaN;
     const v = Number(s);
     return isFinite(v) ? v : NaN;
+  }
+  function normNum(s) {
+    return s.trim().replace(/\s+/g, '')
+      .replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, '-')
+      .replace(',', '.');
+  }
+  const UNITS = {
+    U: 'В', UR: 'В', UL: 'В', UC: 'В', U1: 'В', U2: 'В', U20: 'В', U1k: 'В', Ulamp: 'В',
+    I: 'А', I10: 'А', I1k: 'А',
+    R: 'Ом', XL: 'Ом', XC: 'Ом', X: 'Ом', RA: 'Ом', RB: 'Ом', RC: 'Ом', XA: 'Ом', XB: 'Ом',
+    L: 'мГн', C: 'мкФ', f: 'Гц',
+    Pl: 'Вт', P0: 'Вт', Pk: 'Вт', P2: 'кВт',
+    nA: 'шт.', nB: 'шт.', nC: 'шт.', n1: 'об/мин', n2: 'об/мин',
+    s: '%', dU: '%'
+  };
+  const LABELS = {
+    U: 'Напряжение U', R: 'Сопротивление R', f: 'Частота f', L: 'Индуктивность L', C: 'Ёмкость C',
+    XL: 'Сопротивление X_L', XC: 'Сопротивление X_C', X: 'Реактивное сопротивление фазы X',
+    UR: 'Напряжение U_R', UL: 'Напряжение U_L', UC: 'Напряжение U_C',
+    mi: 'Кратность пускового тока', mp: 'Кратность пускового момента', mk: 'Кратность максимального момента',
+    dU: 'Снижение напряжения сети', cos2: 'Коэффициент мощности нагрузки', beta: 'Коэффициент нагрузки',
+    P0: 'Потери холостого хода', Pk: 'Потери короткого замыкания'
+  };
+  const normUnit = (t) => t.toLowerCase().replace(/[\s·.*]/g, '').replace(/ω|ohm/g, 'ом');
+  function unitOf(p, k) {
+    if (k === 'S') return p.sunit === 'kVA' ? 'кВ·А' : 'В·А';
+    return UNITS[k] || '';
+  }
+  function field(p, k, label) {
+    label = label || LABELS[k] || k;
+    const x = p[k];
+    if (x === undefined || x === null) return NaN;
+    if (typeof x === 'number') return isFinite(x) ? x : NaN;
+    const s = String(x).trim();
+    if (s === '') return NaN;
+    const v = parseNum(s);
+    if (!isNaN(v)) return v;
+    const big = Number(normNum(s));
+    if (big === Infinity || big === -Infinity) fail('Поле «' + label + '»: слишком большое число.');
+    const unit = unitOf(p, k);
+    const m = /^(.*[0-9])\s*([^0-9\s][^0-9]*)$/.exec(s);
+    if (m) {
+      const nv = parseNum(m[1]);
+      if (!isNaN(nv)) {
+        if (unit !== '' && normUnit(m[2]) === normUnit(unit)) return nv;
+        if (unit !== '') fail('Поле «' + label + '»: введите число в ' + unit + ', без «' + m[2].trim() + '».');
+        fail('Поле «' + label + '»: нужно только число, без «' + m[2].trim() + '».');
+      }
+    }
+    fail('Поле «' + label + '»: нужно число.');
   }
   function fmt(x, sig) {
     if (x === null || x === undefined || isNaN(x)) return '?';
@@ -556,13 +606,22 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
   const NP = (x, sig) => (x < 0 ? '(' + N(x, sig) + ')' : N(x, sig));
   const T = (s) => '\\,\\text{' + s + '}';
   const close = (a, b) => Math.abs(a - b) <= 1e-7 * (Math.abs(a) + Math.abs(b)) + 1e-9;
+  function raz(x) {
+    const s = fmt(x, 3);
+    if (s.indexOf(',') >= 0) return s + ' раза';
+    const d = s.replace(/[^0-9]/g, '');
+    const last = d.slice(-1);
+    const two = d.slice(-2);
+    if ((last === '2' || last === '3' || last === '4') && two !== '12' && two !== '13' && two !== '14') return s + ' раза';
+    return s + ' раз';
+  }
 
   function UserError(msg) { this.message = msg; }
   const fail = (msg) => { throw new UserError(msg); };
-  const val = (p, k, def) => { const v = parseNum(p[k]); return isNaN(v) ? def : v; };
-  const has = (p, k) => !isNaN(parseNum(p[k]));
+  const val = (p, k, def, label) => { const v = field(p, k, label); return isNaN(v) ? def : v; };
+  const has = (p, k) => !isNaN(field(p, k));
   function req(p, k, label) {
-    const v = parseNum(p[k]);
+    const v = field(p, k, label);
     if (isNaN(v)) fail('Заполните поле «' + label + '».');
     return v;
   }
@@ -801,26 +860,45 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
       if (cap !== 'C') st.m('C = \\dfrac{1}{2\\pi f X_C} = \\dfrac{1}{2\\pi\\cdot ' + N(f) + '\\cdot ' + N(XC) + '} = ' + N(C_uF) + T('мкФ'));
     }
 
-    const IC = U / XC, Ia = U * g, Ir = U * (bL - bC), I = Math.hypot(Ia, Ir);
-    const cosphi = Ia / I, phi = Math.atan2(bL - bC, g) * DEG;
-    const P = U * Ia, Q = U * Ir, S = U * I;
-    const res = close(bL, bC);
+    const res = Math.abs(bL - bC) <= 1e-7 * (Math.abs(bL) + Math.abs(bC));
+    // Идеальный контур: R = 0 и резонанс. Общий ток равен нулю, cos φ и φ не определены (делить на I = 0 нельзя).
+    const ideal = g === 0 && res;
+    const IC = U / XC, Ia = U * g;
+    let Ir = U * (bL - bC);
+    let I = Math.hypot(Ia, Ir);
+    let cosphi = Ia / I, phi = Math.atan2(bL - bC, g) * DEG;
+    let P = U * Ia, Q = U * Ir, S = U * I;
+    if (ideal) { I = 0; Ir = 0; cosphi = null; phi = null; P = 0; Q = 0; S = 0; }
     st.h('Токи после подключения конденсатора');
     st.m('I_C = \\dfrac{U}{X_C} = \\dfrac{' + N(U) + '}{' + N(XC) + '} = ' + N(IC) + T('А'));
     st.m('I_{\\text{а}} = U g = ' + N(U) + '\\cdot ' + N(g) + ' = ' + N(Ia) + T('А'));
     st.m('I_{\\text{р}} = U (b_L - b_C) = ' + N(U) + '\\cdot ' + NP(bL - bC) + ' = ' + N(Ir) + T('А'));
     st.m('I = \\sqrt{I_{\\text{а}}^2 + I_{\\text{р}}^2} = ' + N(I) + T('А'));
-    if (res) st.t('При резонансе реактивные токи катушки и конденсатора равны и противоположны по фазе, поэтому общий ток чисто активный и наименьший из возможных.');
+    if (ideal) st.t('Катушка без активного сопротивления ($R = 0$) и конденсатор образуют идеальный контур. При резонансе токи $I_{\\text{к}}$ и $I_C$ равны и противоположны по фазе, поэтому общий ток равен нулю, а сопротивление контура бесконечно велико: из сети ток не потребляется.');
+    else if (res) st.t('При резонансе реактивные токи катушки и конденсатора равны и противоположны по фазе, поэтому общий ток чисто активный и наименьший из возможных.');
 
     st.h('Коэффициент мощности и мощности цепи');
-    st.m('\\cos\\varphi = \\dfrac{I_{\\text{а}}}{I} = \\dfrac{' + N(Ia) + '}{' + N(I) + '} = ' + N(cosphi) + ',\\quad \\varphi = ' + N(phi) + '^\\circ');
-    st.m('P = U I\\cos\\varphi = ' + N(U) + '\\cdot ' + N(I) + '\\cdot ' + N(cosphi) + ' = ' + N(P) + T('Вт'));
+    if (ideal) {
+      st.t('Общий ток равен нулю, поэтому коэффициент мощности и угол сдвига фаз не определены: делить на $I = 0$ нельзя.');
+      st.m('P = U I_{\\text{а}} = ' + N(U) + '\\cdot 0 = 0' + T('Вт'));
+    } else {
+      st.m('\\cos\\varphi = \\dfrac{I_{\\text{а}}}{I} = \\dfrac{' + N(Ia) + '}{' + N(I) + '} = ' + N(cosphi) + ',\\quad \\varphi = ' + N(phi) + '^\\circ');
+      st.m('P = U I\\cos\\varphi = ' + N(U) + '\\cdot ' + N(I) + '\\cdot ' + N(cosphi) + ' = ' + N(P) + T('Вт'));
+    }
     st.m('Q = U I_{\\text{р}} = ' + N(U) + '\\cdot ' + NP(Ir) + ' = ' + N(Q) + T('вар'));
     st.m('S = U I = ' + N(U) + '\\cdot ' + N(I) + ' = ' + N(S) + T('В·А'));
+    if (ideal) st.t('Если в условии у катушки есть активное сопротивление, впишите его в поле $R$: тогда общий ток будет маленьким, но не нулевым.');
 
     st.h('Что изменилось после подключения конденсатора');
-    st.t('Общий ток: был $' + N(Ik) + T('А') + '$, стал $' + N(I) + T('А') + '$ (' + (I < Ik ? 'уменьшился в ' + fmt(Ik / I, 3) + ' раза' : 'увеличился в ' + fmt(I / Ik, 3) + ' раза') + ').');
-    st.t('Угол сдвига фаз: был $' + N(phik) + '^\\circ$, стал $' + N(phi) + '^\\circ$. Коэффициент мощности: был $' + N(cosk) + '$, стал $' + N(cosphi) + '$.');
+    if (ideal) {
+      st.t('Общий ток: был $' + N(Ik) + T('А') + '$, стал $0' + T('А') + '$: идеальный контур не потребляет ток из сети.');
+      st.t('Угол сдвига фаз и коэффициент мощности: были $' + N(phik) + '^\\circ$ и $' + N(cosk) + '$, после подключения не определены, потому что общий ток равен нулю.');
+    } else {
+      const ratio = I < Ik ? Ik / I : I / Ik;
+      if (!isFinite(ratio)) fail('Числа слишком большие или слишком маленькие. Проверьте данные и единицы измерения.');
+      st.t('Общий ток: был $' + N(Ik) + T('А') + '$, стал $' + N(I) + T('А') + '$ (' + (I < Ik ? 'уменьшился в ' + raz(ratio) : 'увеличился в ' + raz(ratio)) + ').');
+      st.t('Угол сдвига фаз: был $' + N(phik) + '^\\circ$, стал $' + N(phi) + '^\\circ$. Коэффициент мощности: был $' + N(cosk) + '$, стал $' + N(cosphi) + '$.');
+    }
     st.t('Полная мощность: была $' + N(Sk) + T('В·А') + '$, стала $' + N(S) + T('В·А') + '$. Реактивная: была $' + N(Qk) + T('вар') + '$, стала $' + N(Q) + T('вар') + '$. Активная мощность не изменилась.');
 
     ans.push({ s: 'Z_{\\text{к}}', n: 'Полное сопротивление катушки', v: Zk, u: 'Ом' }, { s: 'I_{\\text{к}}', n: 'Ток катушки', v: Ik, u: 'А' },
@@ -830,13 +908,18 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
       { s: 'X_C', n: cap === 'res' ? 'Сопротивление конденсатора для резонанса' : 'Сопротивление конденсатора', v: XC, u: 'Ом' });
     if (C_uF !== null) ans.push({ s: 'C', n: cap === 'res' ? 'Ёмкость для резонанса' : 'Ёмкость', v: C_uF, u: 'мкФ' });
     ans.push({ s: 'I_C', n: 'Ток конденсатора', v: IC, u: 'А' }, { s: 'I', n: 'Общий ток', v: I, u: 'А' },
-      { s: '\\cos\\varphi', n: 'Коэффициент мощности цепи', v: cosphi, u: '' }, { s: '\\varphi', n: 'Угол сдвига фаз', v: phi, u: '°' },
+      { s: '\\cos\\varphi', n: 'Коэффициент мощности цепи', v: cosphi, u: '' }, { s: '\\varphi', n: 'Угол сдвига фаз', v: phi, u: '°' });
+    if (ideal) {
+      ans[ans.length - 2] = { n: 'Коэффициент мощности цепи', text: 'не определён: общий ток равен нулю' };
+      ans[ans.length - 1] = { n: 'Угол сдвига фаз', text: 'не определён' };
+    }
+    ans.push(
       { s: 'P', n: 'Активная мощность', v: P, u: 'Вт' }, { s: 'Q', n: 'Реактивная мощность', v: Q, u: 'вар' },
       { s: 'S', n: 'Полная мощность', v: S, u: 'В·А' },
-      { n: 'Режим', text: res ? 'резонанс токов' : characterOf(g, bL - bC) });
+      { n: 'Режим', text: ideal ? 'резонанс токов в идеальном контуре: общий ток равен нулю, сопротивление бесконечно' : res ? 'резонанс токов' : characterOf(g, bL - bC) });
 
     const Ikc = cdiv(C(U, 0), C(R, XL)), Icc = cdiv(C(U, 0), C(0, -XC)), Isum = cadd(Ikc, Icc);
-    check(checks, 'Комплексный метод: $\\dot I = \\dot I_{\\text{к}} + \\dot I_C = (' + texAlg(Ikc) + ') + (' + texAlg(Icc) + ') = ' + texAlg(Isum) + T('А') + '$, модуль $' + N(cabs(Isum)) + T('А') + '$', close(cabs(Isum), I));
+    check(checks, 'Комплексный метод: $\\dot I = \\dot I_{\\text{к}} + \\dot I_C = (' + texAlg(Ikc) + ') + (' + texAlg(Icc) + ') = ' + texAlg(Isum) + T('А') + '$, модуль $' + N(cabs(Isum)) + T('А') + '$', ideal ? cabs(Isum) <= 1e-6 * Ik : close(cabs(Isum), I));
     check(checks, 'Активная мощность выделяется только в $R$: $I_{\\text{к}}^2 R = ' + N(Pk) + T('Вт') + '$, совпадает с $P = ' + N(P) + T('Вт') + '$', close(Pk, P));
 
     const vec = [{ g: 'U', l: 'U', a: [0, 0], b: [U, 0], main: 1 },
@@ -844,12 +927,14 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
       { g: 'I', l: 'I_C', a: [Ikc.re, Ikc.im], b: [Isum.re, Isum.im] },
       { g: 'I', l: 'I', a: [0, 0], b: [Isum.re, Isum.im], main: 1 }];
 
-    return {
+    const r = {
       values: { XL: XL, Zk: Zk, Ik: Ik, cosk: cosk, phik: phik, Sk: Sk, Pk: Pk, Qk: Qk, g: g, bL: bL, XC: XC, C_uF: C_uF,
         IC: IC, Ia: Ia, Ir: Ir, I: I, cosphi: cosphi, phi: phi, P: P, Q: Q, S: S },
       answer: ans, steps: st.list, checks: checks,
       diagrams: [{ kind: 'vec', title: 'Векторная диаграмма', note: 'Напряжение отложено по горизонтали. Ток катушки отстаёт от него, ток конденсатора опережает на 90° и пристроен к концу тока катушки.', vectors: vec }]
     };
+    if (ideal) r.diagrams[0].note = 'Напряжение отложено по горизонтали. Ток катушки отстаёт от него на 90°, ток конденсатора опережает на 90°: они равны и противоположны, поэтому общий ток равен нулю.';
+    return r;
   }
 
   /* =====================================================================
@@ -1018,8 +1103,8 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
       st.h('Токи фаз');
       let any = false;
       for (let k = 0; k < 3; k++) {
-        const r = nonneg(val(p, 'R' + PH[k], 0), 'Сопротивление R фазы ' + PH[k]);
-        const x = val(p, 'X' + PH[k], 0);
+        const r = nonneg(val(p, 'R' + PH[k], 0, 'Активное сопротивление фазы ' + PH[k]), 'Сопротивление R фазы ' + PH[k]);
+        const x = val(p, 'X' + PH[k], 0, 'Реактивное сопротивление фазы ' + PH[k]);
         const z = Math.hypot(r, x);
         Z.push(z);
         if (!(z > 0)) { I.push(0); Ic.push(C(0, 0)); phi.push(0); Pp.push(0); Qp.push(0); Y.push(C(0, 0)); st.t('Фаза ' + PH[k] + ' не нагружена, ток равен нулю.'); continue; }
@@ -1058,7 +1143,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     /* лампы */
     const Ulamp = pos(req(p, 'Ulamp', 'Номинальное напряжение лампы'), 'Номинальное напряжение лампы');
     const Pl = pos(req(p, 'Pl', 'Мощность одной лампы'), 'Мощность одной лампы');
-    const n = PH.map((ph) => nonneg(val(p, 'n' + ph, 0), 'Число ламп в фазе ' + ph));
+    const n = PH.map((ph) => nonneg(val(p, 'n' + ph, 0, 'Число ламп в группе ' + ph), 'Число ламп в фазе ' + ph));
     if (!(n[0] + n[1] + n[2] > 0)) fail('Задайте число ламп хотя бы в одной группе.');
     const toStar = Math.abs(Ulamp - Uf0) <= 0.06 * Uf0, toDelta = Math.abs(Ulamp - UL) <= 0.06 * UL;
     st.h('Выбор схемы включения');
@@ -1265,7 +1350,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     check(checks, '$U_{1\\text{н}} I_{1\\text{н}} = ' + N(U1 * I1n) + T('В·А') + '$ и $U_{2\\text{н}} I_{2\\text{н}} = ' + N(U2 * I2n) + T('В·А') + '$, оба равны $S_{\\text{н}}$', close(U1 * I1n, Sn) && close(U2 * I2n, Sn));
 
     if (has(p, 'P0') && has(p, 'Pk')) {
-      const P0 = pos(parseNum(p.P0), 'Потери холостого хода'), Pk = pos(parseNum(p.Pk), 'Потери короткого замыкания');
+      const P0 = pos(val(p, 'P0', NaN), 'Потери холостого хода'), Pk = pos(val(p, 'Pk', NaN), 'Потери короткого замыкания');
       const cos2 = val(p, 'cos2', 1), beta = val(p, 'beta', 1);
       if (!(cos2 > 0 && cos2 <= 1)) fail('Коэффициент мощности нагрузки должен быть от 0 до 1.');
       pos(beta, 'Коэффициент нагрузки');
@@ -1419,11 +1504,37 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
   const SOLVERS = { series: solveSeries, parallel: solveParallel, resonance: solveResonance, star: solveStar, sym3: solveSym3,
     transformer: solveTransformer, motor: solveMotor };
 
+  function hasBadNumber(x) {
+    if (typeof x === 'number') return !isFinite(x);
+    if (x === null || typeof x !== 'object') return false;
+    if (Array.isArray(x)) return x.some(hasBadNumber);
+    return Object.keys(x).some((k) => hasBadNumber(x[k]));
+  }
+
+  function fieldNum(p, k) {
+    let v;
+    try {
+      v = field(p, k);
+    } catch (e) {
+      if (e instanceof UserError) return NaN;
+      throw e;
+    }
+    return typeof v === 'number' ? v : NaN;
+  }
+
   function solve(task, params) {
     const fn = SOLVERS[task];
     if (!fn) return { ok: false, error: 'Неизвестный тип задачи.' };
     try {
       const r = fn(params || {});
+      if ((r.answer || []).some((a) => hasBadNumber(a.v)) || hasBadNumber(r.values) || hasBadNumber(r.diagrams)) {
+        fail('Числа слишком большие или слишком маленькие. Проверьте данные и единицы измерения.');
+      }
+      const stepsText = JSON.stringify(r.steps || []);
+      const checksText = JSON.stringify(r.checks || []);
+      if (stepsText.indexOf('∞') >= 0 || checksText.indexOf('∞') >= 0) {
+        fail('Числа слишком большие или слишком маленькие. Проверьте данные и единицы измерения.');
+      }
       r.ok = true;
       return r;
     } catch (e) {
@@ -1432,7 +1543,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     }
   }
 
-  return { solve: solve, fmt: fmt, parseNum: parseNum, tasks: Object.keys(SOLVERS), version: '0.1' };
+  return { solve: solve, fmt: fmt, parseNum: parseNum, fieldNum: fieldNum, tasks: Object.keys(SOLVERS), version: '0.1' };
 });
 </script>
 <script>/* Допуск (прежнее название «Вуз в телефоне»). Электротехника: тренировка.
@@ -7954,7 +8065,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     return svg(310, 124, s);
   }
   const lampsToDelta = (p) => { // то же правило, что в решателе: лампы на линейное напряжение включают треугольником
-    const ul = Core.parseNum(p.UL), u = Core.parseNum(p.Ulamp);
+    const ul = Core.fieldNum(p, 'UL'), u = Core.fieldNum(p, 'Ulamp');
     return p.mode !== 'z' && ul > 0 && u > 0 && Math.abs(u - ul) <= 0.06 * ul && Math.abs(u - ul / Math.sqrt(3)) > 0.06 * ul / Math.sqrt(3);
   };
   const SCHEMES = { series: schemeSeries, parallel: (p) => schemeParallel(p, false),
