@@ -9050,10 +9050,2342 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
 
 ;
 (function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT16 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // Списки для подбора
+  var NZ3 = [-3, -2, -1, 1, 2, 3];
+  var NZ4 = [-4, -3, -2, -1, 1, 2, 3, 4];
+  var L10 = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+
+  // Коэффициент на выражение: '2x', 'x', '-3', '3'
+  function body(m, s) {
+    if (s === '') return F.tex(m);
+    if (F.eq(m, F.make(1))) return s;
+    return F.tex(m) + s;
+  }
+
+  // Сумма слагаемых «коэффициент на выражение»
+  function trm(list) {
+    var out = [], i, c, s, first = true;
+    for (i = 0; i < list.length; i++) {
+      c = list[i][0];
+      s = list[i][1];
+      if (F.isZero(c)) continue;
+      if (first) {
+        out.push(F.sign(c) < 0 ? '-' + body(F.abs(c), s) : body(F.abs(c), s));
+        first = false;
+      } else {
+        out.push((F.sign(c) > 0 ? ' + ' : ' - ') + body(F.abs(c), s));
+      }
+    }
+    if (out.length === 0) return '0';
+    return out.join('');
+  }
+
+  // То же, но коэффициенты целые
+  function lin(cs, vs) {
+    var list = [], i;
+    for (i = 0; i < cs.length; i++) list.push([F.make(cs[i]), vs[i]]);
+    return trm(list);
+  }
+
+  // x - t, x + |t| или x
+  function xm(t) {
+    if (t > 0) return 'x - ' + t;
+    if (t < 0) return 'x + ' + Math.abs(t);
+    return 'x';
+  }
+
+  // Множитель знаменателя в скобках
+  function fac(t) {
+    if (t === 0) return 'x';
+    return '(' + xm(t) + ')';
+  }
+
+  // Подстановка целого t в p·x + q
+  function nsub(t, p, q) {
+    var s;
+    if (p === 0) return F.tex(q);
+    if (t === 0) s = Math.abs(p) === 1 ? '0' : String(p) + ' \\cdot 0';
+    else if (p === 1) s = F.tex(t);
+    else if (p === -1) s = '-' + F.texP(t);
+    else s = String(p) + ' \\cdot ' + F.texP(t);
+    if (q > 0) s += ' + ' + q;
+    else if (q < 0) s += ' - ' + Math.abs(q);
+    return s;
+  }
+
+  // Ловушка: не равна верному ответу поля ask[a] и не повторяет ловушку того же поля
+  function addTrap(list, ask, used, a, v, q) {
+    if (F.eq(v, ask[a].v)) return;
+    var i;
+    for (i = 0; i < used.length; i++) {
+      if (used[i].a === a && F.eq(used[i].v, v)) return;
+    }
+    used.push({ a: a, v: v });
+    list.push({ a: a, v: v, q: q });
+  }
+
+  // Промежуточное число: не 0, не ответ ask, не повтор
+  function addMid(list, answers, name, tex, v) {
+    var i;
+    if (F.isZero(v)) return;
+    for (i = 0; i < answers.length; i++) {
+      if (F.eq(v, answers[i])) return;
+    }
+    for (i = 0; i < list.length; i++) {
+      if (F.eq(list[i].v, v)) return;
+    }
+    list.push({ name: name, tex: tex, v: v });
+  }
+
+  // ===== Интегрирование по частям =====
+  function genByparts(R) {
+    var kind = R.pick(['exp', 'trig']);
+    var fn = kind === 'trig' ? R.pick(['sin', 'cos']) : null;
+    var vb = kind === 'trig' ? fn : 'exp';
+    var a, b, k, i, ok;
+
+    function check() {
+      if (vb === 'exp') {
+        var B = F.add(F.mul(F.make(1, k), F.make(b)), F.mul(F.neg(F.mul(F.make(1, k), F.make(a))), F.make(1, k)));
+        return !F.isZero(B) && B.d <= 4 && F.abs(B).n <= 5 * B.d;
+      }
+      var D = F.mul(F.neg(F.mul(F.make(1, k), F.make(a))), F.make(1, k));
+      return D.d <= 4;
+    }
+
+    ok = false;
+    for (i = 0; i < 200; i++) {
+      a = R.pick(NZ4);
+      b = R.pick(NZ4);
+      k = vb === 'exp' ? R.pick(NZ3) : R.pick([1, 2, 3]);
+      if (check()) { ok = true; break; }
+    }
+    if (!ok) { a = 2; b = 1; k = 2; if (vb === 'exp') b = 3; }
+
+    // Записи функций
+    var ex, E, ar, Sn, Cs, gf, vc, vf, wc, wf;
+    if (vb === 'exp') {
+      ex = k === 1 ? 'x' : (k === -1 ? '-x' : String(k) + 'x');
+      E = 'e^{' + ex + '}';
+      gf = E;
+      vc = F.make(1, k);
+      vf = E;
+      wc = F.make(1, k);
+      wf = E;
+    } else {
+      ar = k === 1 ? 'x' : String(k) + 'x';
+      Sn = '\\sin ' + ar;
+      Cs = '\\cos ' + ar;
+      if (vb === 'sin') {
+        gf = Sn;
+        vc = F.make(-1, k);
+        vf = Cs;
+        wc = F.make(1, k);
+        wf = Sn;
+      } else {
+        gf = Cs;
+        vc = F.make(1, k);
+        vf = Sn;
+        wc = F.make(-1, k);
+        wf = Cs;
+      }
+    }
+
+    // Числа варианта
+    var A = F.mul(vc, F.make(a));
+    var B0 = F.mul(vc, F.make(b));
+    var s2 = F.neg(A);
+    var Dn = F.mul(s2, wc);
+    var B, D;
+    if (vb === 'exp') B = F.add(B0, Dn);
+    else { B = B0; D = Dn; }
+
+    // Строки
+    var Lu = lin([a, b], ['x', '']);
+    var vT = trm([[vc, vf]]);
+    var vTP = F.sign(vc) < 0 ? '\\left(' + vT + '\\right)' : vT;
+    var duT = a === 1 ? 'dx' : (a === -1 ? '-dx' : String(a) + '\\,dx');
+    var FT = vb === 'exp' ? '(Ax + B)' + E + ' + C'
+      : (vb === 'sin' ? '(Ax + B)' + Cs + ' + D' + Sn + ' + C' : '(Ax + B)' + Sn + ' + D' + Cs + ' + C');
+
+    var text = 'Найдите неопределённый интеграл, применив формулу интегрирования по частям. Ответ имеет вид $' + FT + '$. Введите числа $A$ и $B$.';
+    if (vb !== 'exp') text = 'Найдите неопределённый интеграл, применив формулу интегрирования по частям. Ответ имеет вид $' + FT + '$. Введите числа $A$, $B$ и $D$.';
+
+    var given = ['I = \\int (' + Lu + ')' + gf + '\\,dx'];
+
+    var ask = [
+      { kind: 'frac', s: 'A', n: 'Число A при x в скобке', v: A },
+      { kind: 'frac', s: 'B', n: 'Число B без x в скобке', v: B }
+    ];
+    if (vb !== 'exp') {
+      ask.push({ kind: 'frac', s: 'D', n: vb === 'sin' ? 'Число D перед синусом' : 'Число D перед косинусом', v: D });
+    }
+
+    var plan1 = vb === 'exp'
+      ? [{ m: 'u = ax + b, \\quad dv = e^{kx}\\,dx' }]
+      : [{ m: 'u = ax + b, \\quad dv = \\sin kx\\,dx \\ \\text{или} \\ dv = \\cos kx\\,dx' }];
+    var plan2 = vb === 'exp'
+      ? [{ m: 'du = a\\,dx, \\quad v = \\int e^{kx}\\,dx = \\dfrac{1}{k}e^{kx}' }]
+      : [{ m: '\\int \\sin kx\\,dx = -\\dfrac{1}{k}\\cos kx, \\quad \\int \\cos kx\\,dx = \\dfrac{1}{k}\\sin kx' }];
+    var watch2 = vb === 'exp'
+      ? 'Первообразная $e^{kx}$ содержит множитель $\\dfrac{1}{k}$: проверьте её дифференцированием.'
+      : 'Первообразная синуса равна минус косинусу, и в обоих случаях появляется множитель $\\dfrac{1}{k}$.';
+    var plan4 = vb === 'exp'
+      ? [{ m: '\\int e^{kx}\\,dx = \\dfrac{1}{k}e^{kx} + C' }]
+      : [{ m: '\\int \\sin kx\\,dx = -\\dfrac{1}{k}\\cos kx + C, \\quad \\int \\cos kx\\,dx = \\dfrac{1}{k}\\sin kx + C' }];
+
+    var steps = [];
+
+    steps.push({
+      h: 'Выбор u и dv',
+      lines: [
+        { t: 'Многочлен берём за $u$, остальное за $dv$:' },
+        { m: 'u = ' + Lu + ', \\quad dv = ' + gf + '\\,dx' }
+      ],
+      plan: plan1,
+      why: 'После дифференцирования многочлен первой степени станет числом, и второй интеграл будет табличным.',
+      watch: 'Если за $u$ взять не многочлен, второй интеграл получится сложнее исходного.'
+    });
+
+    steps.push({
+      h: 'Находим du и v',
+      lines: [
+        { m: 'du = ' + duT },
+        { m: 'v = \\int ' + gf + '\\,dx = ' + vT }
+      ],
+      plan: plan2,
+      why: 'Для $v$ подходит любая первообразная, поэтому постоянную $C$ здесь не пишем.',
+      watch: watch2
+    });
+
+    steps.push({
+      h: 'Формула интегрирования по частям',
+      lines: [
+        { m: '\\int u\\,dv = uv - \\int v\\,du' },
+        { m: 'I = (' + Lu + ') \\cdot ' + vTP + ' - \\int ' + vTP + ' \\cdot ' + F.texP(a) + '\\,dx' },
+        { t: 'Выносим числа за знак интеграла:' },
+        { m: 'I = ' + trm([[vc, '(' + Lu + ')' + vf], [s2, '\\int ' + vf + '\\,dx']]) }
+      ],
+      plan: [{ m: '\\int u\\,dv = uv - \\int v\\,du' }],
+      why: 'Формула заменяет исходный интеграл интегралом от $v\\,du$, где многочлена уже нет.',
+      watch: 'Перед вторым интегралом стоит минус: учтите его вместе со знаком числа.'
+    });
+
+    steps.push({
+      h: 'Второй интеграл',
+      lines: [
+        { m: '\\int ' + vf + '\\,dx = ' + trm([[wc, wf]]) + ' + C' },
+        { t: 'Подставляем в формулу, постоянную снова обозначаем $C$:' },
+        { m: 'I = ' + trm([[vc, '(' + Lu + ')' + vf], [Dn, wf]]) + ' + C' }
+      ],
+      plan: plan4,
+      why: 'Второй интеграл табличный, и его первообразная тоже входит в ответ.',
+      watch: 'Множитель перед интегралом умножается на всю первообразную вместе с её знаком.'
+    });
+
+    if (vb === 'exp') {
+      steps.push({
+        h: 'Ответ в нужном виде',
+        lines: [
+          { t: 'Раскрываем скобку и выносим $' + E + '$ за скобку:' },
+          { m: 'I = \\left(' + trm([[A, 'x'], [B0, ''], [Dn, '']]) + '\\right)' + E + ' + C' },
+          { m: 'B = ' + F.sumTex([B0, Dn]) + ' = ' + F.tex(B) },
+          { m: 'I = \\left(' + trm([[A, 'x'], [B, '']]) + '\\right)' + E + ' + C' },
+          { t: 'Отсюда $A = ' + F.tex(A) + '$, $B = ' + F.tex(B) + '$.' }
+        ],
+        plan: [{ t: 'Вынесите $e^{kx}$ за скобку и сложите числа без $x$.' }],
+        why: 'Числа ответа можно прочитать, только когда запись совпадает с видом из условия.',
+        watch: 'Число без $x$ складывается из двух частей: из первого слагаемого и из второго интеграла.'
+      });
+    } else {
+      steps.push({
+        h: 'Ответ в нужном виде',
+        lines: [
+          { t: 'Вносим множитель в скобку с многочленом:' },
+          { m: 'I = ' + trm([[F.make(1), '\\left(' + trm([[A, 'x'], [B, '']]) + '\\right)' + vf], [D, wf]]) + ' + C' },
+          { t: 'Отсюда $A = ' + F.tex(A) + '$, $B = ' + F.tex(B) + '$, $D = ' + F.tex(D) + '$.' }
+        ],
+        plan: [{ t: 'Внесите множитель в скобку с многочленом и сравните запись с видом ответа.' }],
+        why: 'Числа ответа можно прочитать, только когда запись совпадает с видом из условия.',
+        watch: 'Множитель умножается на оба слагаемых скобки.'
+      });
+    }
+
+    // Ловушки
+    var Q1 = 'Продифференцируйте найденную функцию $v$: должна получиться функция, которая стоит в $dv$ перед $dx$. Нет ли лишнего множителя?';
+    var Q2 = 'Проверьте первообразную во втором интеграле дифференцированием. Не потерялся ли множитель?';
+    var Q3 = 'Какой знак стоит перед $\\int v\\,du$ в формуле интегрирования по частям?';
+    var Q4 = 'Вы вычислили второй интеграл $\\int v\\,du$? Он тоже даёт слагаемое ответа.';
+    var Q5 = 'Продифференцируйте найденную функцию $v$ и сравните знак с функцией, которая стоит в $dv$ перед $dx$.';
+    var Q6 = 'Проверьте знак второго слагаемого: учтите минус перед $\\int v\\,du$ и знак первообразной во втором интеграле.';
+
+    var traps = [], used = [];
+    if (vb === 'exp') {
+      addTrap(traps, ask, used, 0, F.make(a), Q1);
+      addTrap(traps, ask, used, 1, F.make(b - a), Q1);
+      addTrap(traps, ask, used, 1, F.make(b - a, k), Q2);
+      addTrap(traps, ask, used, 1, F.make(b * k + a, k * k), Q3);
+      addTrap(traps, ask, used, 1, F.make(b, k), Q4);
+    } else {
+      addTrap(traps, ask, used, 0, F.neg(A), Q5);
+      addTrap(traps, ask, used, 1, F.neg(B), Q5);
+      addTrap(traps, ask, used, 0, F.mul(A, F.make(k)), Q1);
+      addTrap(traps, ask, used, 1, F.mul(B, F.make(k)), Q1);
+      addTrap(traps, ask, used, 2, F.neg(D), Q6);
+      addTrap(traps, ask, used, 2, F.mul(D, F.make(k)), Q2);
+      addTrap(traps, ask, used, 2, F.make(0), Q4);
+    }
+
+    // Промежуточные числа
+    var mids = [];
+    var answers = [A, B];
+    if (vb !== 'exp') answers.push(D);
+    var hit = false, j;
+    for (j = 0; j < answers.length; j++) if (F.eq(s2, answers[j])) hit = true;
+    if (!hit) {
+      mids.push({ name: 'множитель перед вторым интегралом (вместе с минусом формулы)', tex: '\\int ' + vf + '\\,dx', v: s2 });
+    }
+
+    return { text: text, given: given, ask: ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  // ===== Интеграл рациональной дроби =====
+  function genRatfrac(R) {
+    var pr, p, q, al, be, i, ok;
+
+    function fits() {
+      var s = al + be, P = al * be;
+      var Na = p * al + q, Nb = p * be + q;
+      if (Na === 0 || Nb === 0) return false;
+      var A = F.make(Na, al - be), B = F.make(Nb, be - al);
+      if (A.d > 4 || B.d > 4) return false;
+      if (F.abs(A).n > 6 * A.d || F.abs(B).n > 6 * B.d) return false;
+      return true;
+    }
+
+    ok = false;
+    for (i = 0; i < 200; i++) {
+      pr = R.some(L10, 2);
+      p = R.int(-3, 4);
+      q = R.int(-6, 6);
+      al = Math.min(pr[0], pr[1]);
+      be = Math.max(pr[0], pr[1]);
+      if (fits()) { ok = true; break; }
+    }
+    if (!ok) { al = -1; be = 3; p = 1; q = 5; }
+
+    var s = al + be, P = al * be, dd = be - al;
+    var Na = p * al + q, Nb = p * be + q;
+    var A = F.make(Na, al - be), B = F.make(Nb, be - al);
+
+    var Num = lin([p, q], ['x', '']);
+    var Den = lin([1, -s, P], ['x^2', 'x', '']);
+    var Prod;
+    if (al === 0) Prod = 'x' + fac(be);
+    else if (be === 0) Prod = 'x' + fac(al);
+    else Prod = fac(al) + fac(be);
+
+    var text = 'Найдите неопределённый интеграл, разложив дробь на простейшие. Ответ имеет вид $A\\ln|x - x_1| + B\\ln|x - x_2| + C$, где $x_1$ и $x_2$ это корни знаменателя, $x_1 < x_2$. Введите числа $A$ и $B$.';
+    var given = ['I = \\int \\dfrac{' + Num + '}{' + Den + '}\\,dx'];
+    var ask = [
+      { kind: 'frac', s: 'A', n: 'Число A при ln|x − x₁|', v: A },
+      { kind: 'frac', s: 'B', n: 'Число B при ln|x − x₂|', v: B }
+    ];
+
+    var steps = [];
+
+    steps.push({
+      h: 'Корни знаменателя',
+      lines: [
+        { m: Den + ' = 0' },
+        { m: 'D = ' + F.texP(-s) + '^2 - 4 \\cdot ' + F.texP(P) + ' = ' + F.tex(dd * dd) },
+        { m: 'x_1 = \\dfrac{' + F.tex(s) + ' - ' + dd + '}{2} = ' + F.tex(al) + ', \\quad x_2 = \\dfrac{' + F.tex(s) + ' + ' + dd + '}{2} = ' + F.tex(be) },
+        { t: 'Раскладываем знаменатель на множители:' },
+        { m: Den + ' = ' + Prod }
+      ],
+      plan: [
+        { t: 'Решите квадратное уравнение и разложите знаменатель на множители.' },
+        { m: 'x^2 + bx + c = (x - x_1)(x - x_2)' }
+      ],
+      why: 'Множители знаменателя станут знаменателями простейших дробей.',
+      watch: 'Корни запишите по возрастанию: $x_1 < x_2$.'
+    });
+
+    steps.push({
+      h: 'Простейшие дроби',
+      lines: [
+        { t: 'Ищем разложение:' },
+        { m: '\\dfrac{' + Num + '}{' + Prod + '} = \\dfrac{A}{' + xm(al) + '} + \\dfrac{B}{' + xm(be) + '}' },
+        { t: 'Приводим правую часть к общему знаменателю и приравниваем числители:' },
+        { m: Num + ' = A' + fac(be) + ' + B' + fac(al) }
+      ],
+      plan: [
+        { m: '\\dfrac{px + q}{(x - x_1)(x - x_2)} = \\dfrac{A}{x - x_1} + \\dfrac{B}{x - x_2}' },
+        { m: 'px + q = A(x - x_2) + B(x - x_1)' }
+      ],
+      why: 'Каждая простейшая дробь сразу интегрируется в логарифм.',
+      watch: 'Число $A$ умножается на множитель с другим корнем, $x - x_2$.'
+    });
+
+    steps.push({
+      h: 'Находим A и B',
+      lines: [
+        { t: 'Равенство числителей верно при всех $x$, поэтому в него можно подставлять корни знаменателя.' },
+        { t: 'Подставляем $x = ' + F.tex(al) + '$, слагаемое с $B$ обнуляется:' },
+        { m: nsub(al, p, q) + ' = A \\cdot (' + F.tex(al) + ' - ' + F.texP(be) + '), \\quad A = \\dfrac{' + F.tex(Na) + '}{' + F.tex(al - be) + '} = ' + F.tex(A) },
+        { t: 'Подставляем $x = ' + F.tex(be) + '$, слагаемое с $A$ обнуляется:' },
+        { m: nsub(be, p, q) + ' = B \\cdot (' + F.tex(be) + ' - ' + F.texP(al) + '), \\quad B = \\dfrac{' + F.tex(Nb) + '}{' + F.tex(be - al) + '} = ' + F.tex(B) },
+        { t: 'Проверка: сумма $A + B$ равна коэффициенту при $x$ в числителе.' },
+        { m: 'A + B = ' + F.sumTex([A, B]) + ' = ' + F.tex(p) }
+      ],
+      plan: [{ t: 'Подставьте в равенство числителей $x = x_1$, затем $x = x_2$: каждый раз одно слагаемое обнуляется.' }],
+      why: 'Подстановка корней сразу даёт коэффициенты без системы уравнений.',
+      watch: 'Отрицательный корень после знака умножения или вычитания берите в скобки и следите за порядком корней в разности.'
+    });
+
+    steps.push({
+      h: 'Интегрирование',
+      lines: [
+        { m: 'I = ' + trm([[A, '\\int \\dfrac{dx}{' + xm(al) + '}'], [B, '\\int \\dfrac{dx}{' + xm(be) + '}']]) },
+        { m: 'I = ' + trm([[A, '\\ln|' + xm(al) + '|'], [B, '\\ln|' + xm(be) + '|']]) + ' + C' }
+      ],
+      plan: [{ m: '\\int \\dfrac{dx}{x - a} = \\ln|x - a| + C' }],
+      why: 'Числа $A$ и $B$ выносятся за знак интеграла и становятся множителями при логарифмах.',
+      watch: 'Модуль под логарифмом обязателен: выражение $x - a$ может быть отрицательным.'
+    });
+
+    // Ловушки
+    var QA = 'Число $A$ стоит при логарифме с меньшим корнем $x_1$, число $B$ при логарифме с большим. Не перепутали?';
+    var QB = 'Подставьте корень ещё раз и проверьте знак разности корней в скобке.';
+    var QC = 'После подстановки корня слева получилось число. На что его нужно разделить, чтобы найти коэффициент?';
+
+    var traps = [], used = [];
+    addTrap(traps, ask, used, 0, B, QA);
+    addTrap(traps, ask, used, 1, A, QA);
+    addTrap(traps, ask, used, 0, F.neg(A), QB);
+    addTrap(traps, ask, used, 1, F.neg(B), QB);
+    addTrap(traps, ask, used, 0, F.make(Na), QC);
+    addTrap(traps, ask, used, 1, F.make(Nb), QC);
+
+    // Промежуточные числа
+    var answers = [A, B];
+    var mids = [];
+    addMid(mids, answers, 'меньший корень знаменателя', 'x_1', F.make(al));
+    addMid(mids, answers, 'больший корень знаменателя', 'x_2', F.make(be));
+    addMid(mids, answers, 'дискриминант знаменателя', 'D', F.make(dd * dd));
+
+    return { text: text, given: given, ask: ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  return {
+    tasks: {
+      byparts: {
+        title: 'Интегрирование по частям',
+        sub: 'многочлен на экспоненту или тригонометрию',
+        group: 'Интегралы',
+        gen: genByparts
+      },
+      ratfrac: {
+        title: 'Интеграл рациональной дроби',
+        sub: 'разложение на простейшие',
+        group: 'Интегралы',
+        gen: genRatfrac
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT17 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // ---------- маленькие записи ----------
+
+  // c·X для целого c ≠ 0 и непустой строки X
+  function cx(c, X) {
+    if (c === 1) return X;
+    if (c === -1) return '-' + X;
+    return String(c) + X;
+  }
+
+  // слагаемое c·X не первым
+  function sgn(c, X) {
+    if (c === 0) return '';
+    if (c > 0) return ' + ' + cx(c, X);
+    return ' - ' + cx(-c, X);
+  }
+
+  // свободный член не первым
+  function cnum(c) {
+    if (c === 0) return '';
+    if (c > 0) return ' + ' + c;
+    return ' - ' + (-c);
+  }
+
+  function powX(n) {
+    if (n === 1) return 'x';
+    return 'x^{' + n + '}';
+  }
+
+  // k·x для целого k ≠ 0
+  function ex(k) {
+    return cx(k, 'x');
+  }
+
+  // e^{kx} для целого k ≠ 0
+  function E(k) {
+    return 'e^{' + ex(k) + '}';
+  }
+
+  // c·e^{kx}
+  function ce(c, k) {
+    if (k === 0) return String(c);
+    return cx(c, E(k));
+  }
+
+  // c·e^{kx} слагаемым не первым
+  function ceS(c, k) {
+    if (c === 0) return '';
+    if (c > 0) return ' + ' + ce(c, k);
+    return ' - ' + ce(-c, k);
+  }
+
+  // ---------- включение ловушек и mids ----------
+
+  // ловушка пропускается, если v равно верному ответу поля a или v уже есть у ловушки того же поля
+  function addTraps(list, out, ask, cand) {
+    for (var i = 0; i < cand.length; i++) {
+      var t = cand[i];
+      if (t === null) continue;
+      if (F.eq(t.v, ask[t.a].v)) continue;
+      var dup = false;
+      for (var j = 0; j < out.length; j++) {
+        if (out[j].a === t.a && F.eq(out[j].v, t.v)) { dup = true; break; }
+      }
+      if (!dup) out.push({ a: t.a, v: t.v, q: t.q });
+    }
+  }
+
+  // mid пропускается, если равен любому ответу ask или уже включённому mid
+  function addMids(list, out, ask, cand) {
+    for (var i = 0; i < cand.length; i++) {
+      var t = cand[i];
+      var same = false;
+      for (var j = 0; j < ask.length; j++) if (F.eq(t.v, ask[j].v)) same = true;
+      if (same) continue;
+      for (var k = 0; k < out.length; k++) if (F.eq(out[k].v, t.v)) same = true;
+      if (!same) out.push({ name: t.name, tex: t.tex, v: t.v });
+    }
+  }
+
+  // ---------- задача separable ----------
+
+  function genSq(R) {
+    var a, b, x0, y0, P, Q, w, C, i;
+    for (i = 0; i < 200; i++) {
+      a = R.int(-4, 4);
+      b = R.int(-5, 5);
+      x0 = R.int(-3, 3);
+      y0 = R.int(-4, 4);
+      P = a; Q = 2 * b;
+      w = P * x0 * x0 + Q * x0;
+      C = y0 * y0 - w;
+      if (a !== 0 && x0 !== 0 && y0 !== 0 && w !== 0 && C !== 0 && Math.abs(C) <= 40) break;
+    }
+    if (i === 200) { a = 2; b = -3; x0 = 1; y0 = 3; P = a; Q = 2 * b; w = P * x0 * x0 + Q * x0; C = y0 * y0 - w; }
+
+    // записи
+    var L = cx(a, 'x') + cnum(b);
+    var Lb = (b === 0) ? L : '(' + L + ')';
+    var quad = cx(P, 'x^2') + sgn(Q, 'x');
+    var full = quad + cnum(C);
+    var half;
+    if (a % 2 === 0) half = cx(a / 2, 'x^2');
+    else half = (a < 0 ? '-' : '') + '\\dfrac{' + cx(Math.abs(a), 'x^2') + '}{2}';
+    half = half + sgn(b, 'x');
+
+    var sub = String(P) + ' \\cdot ' + F.texP(x0) + '^2';
+    if (Q !== 0) sub += (Q > 0 ? ' + ' : ' - ') + Math.abs(Q) + ' \\cdot ' + F.texP(x0);
+
+    var ask = [
+      { kind: 'frac', s: 'P', n: 'Коэффициент P при x²', v: F.make(P, 1) },
+      { kind: 'frac', s: 'Q', n: 'Коэффициент Q при x', v: F.make(Q, 1) },
+      { kind: 'frac', s: 'C', n: 'Постоянная C', v: F.make(C, 1) }
+    ];
+
+    var steps = [
+      {
+        h: 'Разделение переменных',
+        lines: [
+          { t: "Запишем $y' = \\dfrac{dy}{dx}$ и умножим обе части на $dx$:" },
+          { m: 'y\\,\\dfrac{dy}{dx} = ' + L },
+          { m: 'y\\,dy = ' + Lb + '\\,dx' }
+        ],
+        plan: [{ m: "y' = \\dfrac{dy}{dx}" }, { m: 'y\\,dy = (ax + b)\\,dx' }],
+        why: 'Переменные разделены: слева только $y$, справа только $x$. Теперь обе части можно интегрировать.'
+      },
+      {
+        h: 'Интегрирование',
+        lines: [
+          { m: '\\int y\\,dy = \\int ' + Lb + '\\,dx' },
+          { m: '\\dfrac{y^2}{2} = ' + half + ' + C_1' }
+        ],
+        plan: [{ m: '\\int y\\,dy = \\dfrac{y^2}{2}, \\quad \\int x\\,dx = \\dfrac{x^2}{2}' }],
+        why: 'Интегрируем каждую часть отдельно, постоянную интегрирования пишем один раз.',
+        watch: 'Множитель $\\dfrac{1}{2}$ появляется в обеих частях: и при $y^2$, и при $x^2$.'
+      },
+      {
+        h: 'Общее решение',
+        lines: [
+          { t: 'Умножаем обе части на 2 и обозначаем $C = 2C_1$:' },
+          { m: 'y^2 = ' + quad + ' + C' }
+        ],
+        plan: [{ m: 'y^2 = ax^2 + 2bx + C' }],
+        why: 'Так уравнение освобождается от дробей и сразу видны коэффициенты ответа.',
+        watch: 'На 2 умножается каждое слагаемое правой части, в том числе слагаемое с $x$.'
+      },
+      {
+        h: 'Начальное условие',
+        lines: [
+          { t: 'Подставляем $x = ' + x0 + '$ и $y = ' + y0 + '$:' },
+          { m: F.texP(y0) + '^2 = ' + sub + ' + C' },
+          { m: String(y0 * y0) + ' = ' + String(w) + ' + C' },
+          { m: 'C = ' + (y0 * y0) + ' - ' + F.texP(w) + ' = ' + C }
+        ],
+        plan: [{ m: 'y_0^2 = ax_0^2 + 2bx_0 + C' }, { t: 'Выразите $C$.' }],
+        why: 'Начальное условие выделяет из семейства решений одно: оно определяет постоянную $C$.',
+        watch: 'В левую часть подставляется квадрат начального значения $y_0$.'
+      },
+      {
+        h: 'Ответ',
+        lines: [
+          { m: 'y^2 = ' + full },
+          (y0 > 0)
+            ? { t: 'Начальное значение $y_0$ положительное, перед корнем берём плюс:' }
+            : { t: 'Начальное значение $y_0$ отрицательное, перед корнем берём минус:' },
+          { m: 'y = ' + (y0 > 0 ? '' : '-') + '\\sqrt{' + full + '}' },
+          { t: '$P = ' + P + '$, $Q = ' + Q + '$, $C = ' + C + '$.' }
+        ],
+        plan: [{ t: 'Подставьте найденное $C$ в общее решение и выпишите коэффициенты $P$, $Q$ и $C$.' }]
+      }
+    ];
+
+    var traps = [
+      { a: 0, v: F.make(a, 2), q: 'Чему равен $\\int y\\,dy$? Проверьте множитель $\\dfrac{1}{2}$ в левой части.' },
+      { a: 0, v: F.make(2 * a, 1), q: 'Чему равен $\\int x\\,dx$? Проверьте множитель $\\dfrac{1}{2}$ при $x^2$.' },
+      { a: 1, v: F.make(b, 1), q: 'Слева после интегрирования стоит $\\dfrac{y^2}{2}$. На 2 умножается вся правая часть, в том числе слагаемое с $x$.' },
+      { a: 2, v: F.make(C, 2), q: 'Постоянная $C$ относится к уравнению для $y^2$, а не для $\\dfrac{y^2}{2}$. Не забыли умножить на 2?' },
+      { a: 2, v: F.make(-C, 1), q: 'Проверьте знаки при переносе слагаемых, когда выражали $C$.' },
+      { a: 2, v: F.make(y0 * y0 + w, 1), q: 'Проверьте знаки при переносе слагаемых, когда выражали $C$.' },
+      { a: 2, v: F.make(y0 - w, 1), q: 'В левую часть подставляется квадрат начального значения, а не само значение.' }
+    ];
+
+    var mids = [
+      { name: 'коэффициент при x² после интегрирования', tex: '\\dfrac{a}{2}', v: F.make(a, 2) },
+      { name: 'постоянная до умножения на 2', tex: 'C_1', v: F.make(C, 2) },
+      { name: 'квадрат начального значения', tex: 'y_0^2', v: F.make(y0 * y0, 1) },
+      { name: 'значение Px² + Qx при x = x₀', tex: 'Px_0^2 + Qx_0', v: F.make(w, 1) }
+    ];
+
+    var tl = [], ml = [];
+    addTraps(traps, tl, ask, traps);
+    addMids(mids, ml, ask, mids);
+
+    return {
+      text: 'Решите задачу Коши. Ответ запишите в виде $y^2 = Px^2 + Qx + C$ и введите числа $P$, $Q$ и $C$.',
+      given: ["y\\,y' = " + L, 'y(' + x0 + ') = ' + y0],
+      ask: ask,
+      steps: steps,
+      traps: tl,
+      mids: ml
+    };
+  }
+
+  function genExp(R) {
+    var n, a, x0, c, k, m, s, i;
+    for (i = 0; i < 200; i++) {
+      n = R.pick([1, 2, 3]);
+      a = R.int(-6, 6);
+      x0 = R.pick([-1, 0, 1]);
+      c = R.int(-4, 4);
+      k = n + 1;
+      m = F.make(a, k);
+      s = (x0 === 0) ? 0 : a * Math.pow(x0, k) / k;
+      if (a !== 0 && c !== 0 && (x0 === 0 || a % k === 0)) break;
+    }
+    if (i === 200) { n = 1; a = 4; x0 = 1; c = 3; k = n + 1; m = F.make(a, k); s = a * Math.pow(x0, k) / k; }
+
+    // записи
+    var mono = cx(a, powX(n));
+    var expo;
+    if (m.d === 1) expo = cx(m.n, powX(k));
+    else expo = (m.n < 0 ? '-' : '') + '\\frac{' + cx(Math.abs(m.n), powX(k)) + '}{' + m.d + '}';
+    var D1 = (a < 0 ? '-' : '') + '\\dfrac{' + cx(Math.abs(a), powX(k)) + '}{' + k + '}';
+    var D2;
+    if (m.d === 1) D2 = cx(m.n, powX(k));
+    else D2 = (m.n < 0 ? '-' : '') + '\\dfrac{' + cx(Math.abs(m.n), powX(k)) + '}{' + m.d + '}';
+    var y0t;
+    if (x0 === 0) y0t = String(c);
+    else y0t = cx(c, s === 1 ? 'e' : 'e^{' + s + '}');
+
+    var ask = [
+      { kind: 'frac', s: 'k', n: 'Показатель степени k', v: F.make(k, 1) },
+      { kind: 'frac', s: 'm', n: 'Коэффициент m в показателе', v: m },
+      { kind: 'frac', s: 'C', n: 'Постоянная C', v: F.make(c, 1) }
+    ];
+
+    var step4;
+    if (x0 === 0) {
+      step4 = {
+        h: 'Начальное условие',
+        lines: [
+          { t: 'При $x = 0$ экспонента равна 1:' },
+          { m: 'C \\cdot e^{0} = ' + c },
+          { m: 'C = ' + c }
+        ],
+        plan: [{ m: 'Ce^{mx_0^k} = y_0' }, { t: 'Выразите $C$.' }]
+      };
+    } else {
+      step4 = {
+        h: 'Начальное условие',
+        lines: [
+          { t: 'Подставляем $x = ' + x0 + '$. Показатель экспоненты:' },
+          { m: String(m.n) + ' \\cdot ' + F.texP(x0) + '^{' + k + '} = ' + s },
+          { m: 'C \\cdot e^{' + s + '} = ' + y0t },
+          { t: 'Делим обе части на $e^{' + s + '}$:' },
+          { m: 'C = ' + c }
+        ],
+        plan: [{ m: 'Ce^{mx_0^k} = y_0' }, { t: 'Выразите $C$.' }]
+      };
+    }
+
+    var steps = [
+      {
+        h: 'Разделение переменных',
+        lines: [
+          { t: "Запишем $y' = \\dfrac{dy}{dx}$, разделим обе части на $y$ и умножим на $dx$:" },
+          { m: '\\dfrac{dy}{dx} = ' + mono + 'y' },
+          { m: '\\dfrac{dy}{y} = ' + mono + '\\,dx' },
+          { t: 'Решение $y = 0$ при делении теряется, но начальному условию оно не удовлетворяет.' }
+        ],
+        plan: [{ m: "y' = \\dfrac{dy}{dx}" }, { m: '\\dfrac{dy}{y} = ax^n\\,dx' }],
+        why: 'Переменные разделены: слева только $y$, справа только $x$. Теперь обе части можно интегрировать.'
+      },
+      {
+        h: 'Интегрирование',
+        lines: [
+          { m: '\\int \\dfrac{dy}{y} = \\int ' + mono + '\\,dx' },
+          { m: '\\ln|y| = ' + D1 + ' + C_1' + (m.d !== k ? ' = ' + D2 + ' + C_1' : '') }
+        ],
+        plan: [{ m: '\\int \\dfrac{dy}{y} = \\ln|y|, \\quad \\int x^n\\,dx = \\dfrac{x^{n+1}}{n+1}' }],
+        why: 'Интегрируем каждую часть отдельно, постоянную интегрирования пишем один раз.',
+        watch: 'Показатель степени увеличивается на 1, и делят на новый показатель.'
+      },
+      {
+        h: 'Общее решение',
+        lines: [
+          { t: 'Потенцируем:' },
+          { m: '|y| = e^{C_1} \\cdot e^{' + expo + '}' },
+          { t: 'Обозначаем $C = \\pm e^{C_1}$:' },
+          { m: 'y = Ce^{' + expo + '}' }
+        ],
+        plan: [{ m: '\\ln|y| = F(x) + C_1' }, { m: 'y = Ce^{F(x)}, \\quad C = \\pm e^{C_1}' }],
+        why: 'Знак модуля уходит в постоянную, поэтому $C$ может быть любого знака.'
+      },
+      step4,
+      {
+        h: 'Ответ',
+        lines: [
+          { m: 'y = ' + cx(c, 'e^{' + expo + '}') },
+          { t: '$k = ' + k + '$, $m = ' + F.tex(m) + '$, $C = ' + c + '$.' }
+        ],
+        plan: [{ t: 'Подставьте найденное $C$ в общее решение и выпишите $k$, $m$ и $C$.' }]
+      }
+    ];
+
+    var traps = [
+      { a: 0, v: F.make(n, 1), q: 'При интегрировании $x^n$ показатель степени увеличивается на 1. Какой показатель получился у вас?' },
+      { a: 1, v: F.make(a, 1), q: 'Чему равен $\\int x^n\\,dx$? Не потеряли множитель $\\dfrac{1}{n+1}$?' },
+      { a: 1, v: F.make(-a, k), q: 'Проверьте знак коэффициента: при разделении переменных правая часть свой знак не меняет.' },
+      (n >= 2)
+        ? { a: 1, v: F.make(a, n), q: 'При интегрировании $x^n$ делят на новый показатель $n + 1$, а не на старый.' }
+        : null
+    ];
+
+    var tl = [];
+    addTraps(traps, tl, ask, traps);
+
+    return {
+      text: 'Решите задачу Коши. Ответ имеет вид $y = Ce^{mx^k}$: введите числа $k$, $m$ и $C$. Дробь вводите через черту, например 1/2.',
+      given: ["y' = " + mono + 'y', 'y(' + x0 + ') = ' + y0t],
+      ask: ask,
+      steps: steps,
+      traps: tl,
+      mids: []
+    };
+  }
+
+  function genSeparable(R) {
+    var kind = R.pick(['sq', 'exp']);
+    if (kind === 'exp') return genExp(R);
+    return genSq(R);
+  }
+
+  // ---------- задача linear1 ----------
+
+  function genLinear1(R) {
+    var p, r, A, y0, Lk, q, B, lam, i;
+    for (i = 0; i < 200; i++) {
+      p = R.int(-4, 4);
+      r = R.int(-3, 3);
+      A = R.int(-4, 4);
+      y0 = R.int(-5, 5);
+      Lk = r + p;
+      q = A * Lk;
+      B = y0 - A;
+      lam = -p;
+      if (p !== 0 && Lk !== 0 && A !== 0 && B !== 0 && Math.abs(q) <= 20) break;
+    }
+    if (i === 200) { p = 2; r = 1; A = 2; y0 = 5; Lk = r + p; q = A * Lk; B = y0 - A; lam = -p; }
+
+    // записи
+    function pT(X) { return sgn(p, X); }
+    var lhs = "y'" + pT('y');
+    var rhs = ce(q, r);
+    var form = (r === 0) ? 'A + Be^{\\lambda x}' : 'Ae^{' + ex(r) + '} + Be^{\\lambda x}';
+
+    function kd(k) {
+      if (k === 1) return 'dx';
+      if (k === -1) return '-dx';
+      return String(k) + '\\,dx';
+    }
+
+    // интеграл от q·e^{Lk·x} с постоянной K
+    function uint(K) {
+      var s = '\\int ' + ce(q, Lk) + '\\,dx = ';
+      if (Lk !== 1) s += '\\dfrac{' + q + '}{' + Lk + '}' + E(Lk) + ' + ' + K + ' = ';
+      s += ce(A, Lk) + ' + ' + K;
+      return s;
+    }
+
+    function gen(K) { return ce(A, r) + ' + ' + K + E(lam); }
+    var ans = ce(A, r) + ceS(B, lam);
+
+    var ask = [
+      { kind: 'frac', s: '\\lambda', n: 'Число λ в показателе слагаемого с B', v: F.make(lam, 1) },
+      { kind: 'frac', s: 'A', n: 'Коэффициент A', v: F.make(A, 1) },
+      { kind: 'frac', s: 'B', n: 'Коэффициент B', v: F.make(B, 1) }
+    ];
+
+    // общий шаг: начальное условие
+    function cauchy(K) {
+      return {
+        h: 'Начальное условие',
+        lines: [
+          (r !== 0)
+            ? { t: 'При $x = 0$ обе экспоненты равны 1:' }
+            : { t: 'При $x = 0$ экспонента равна 1:' },
+          { m: 'y(0) = ' + A + ' + ' + K + ' = ' + y0 },
+          { m: K + ' = ' + y0 + ' - ' + F.texP(A) + ' = ' + B }
+        ],
+        plan: [{ m: 'y(0) = A + ' + K + ' = y_0' }],
+        why: 'Начальное условие выделяет из семейства решений одно: оно определяет постоянную.',
+        watch: 'Постоянную находят из общего решения уравнения с правой частью, а не из решения однородного уравнения.'
+      };
+    }
+
+    // общий шаг: ответ
+    function answer() {
+      return {
+        h: 'Ответ',
+        lines: [
+          { m: 'y = ' + ans },
+          { t: '$\\lambda = ' + lam + '$, $A = ' + A + '$, $B = ' + B + '$.' }
+        ],
+        plan: [{ t: 'Подставьте найденную постоянную в общее решение и сравните его с видом ответа.' }]
+      };
+    }
+
+    // способ Бернулли
+    var stepsBern = [
+      {
+        h: 'Подстановка y = uv',
+        lines: [
+          { t: "Ищем решение в виде $y = uv$, тогда $y' = u'v + uv'$:" },
+          { m: "u'v + uv'" + pT('uv') + ' = ' + rhs },
+          { t: 'Группируем слагаемые с $u$:' },
+          { m: "u'v + u(v'" + pT('v') + ') = ' + rhs }
+        ],
+        plan: [{ m: "y = uv, \\quad y' = u'v + uv'" }, { m: "u'v + u(v' + pv) = qe^{rx}" }],
+        why: 'Функцию $v$ выбирают так, чтобы скобка обратилась в ноль: тогда уравнение распадается на два простых.'
+      },
+      {
+        h: 'Функция v',
+        lines: [
+          { t: 'Выбираем $v$ так, чтобы скобка была равна нулю:' },
+          { m: "v'" + pT('v') + ' = 0' },
+          { m: '\\dfrac{dv}{v} = ' + kd(lam) },
+          { t: 'Интегрируем и берём одно решение, без постоянной:' },
+          { m: '\\ln|v| = ' + ex(lam) },
+          { m: 'v = ' + E(lam) }
+        ],
+        plan: [{ m: "v' + pv = 0" }, { m: 'v = e^{-px}' }],
+        why: "Скобка обращается в ноль, и в уравнении остаётся только слагаемое с $u'$.",
+        watch: 'Знак показателя противоположен знаку коэффициента при $y$.'
+      },
+      {
+        h: 'Функция u',
+        lines: [
+          { m: "u' \\cdot " + E(lam) + ' = ' + rhs },
+          { t: 'Делим обе части на $' + E(lam) + '$, то есть умножаем на $' + E(p) + '$:' },
+          { m: "u' = " + ce(q, Lk) },
+          { m: 'u = ' + uint('C') }
+        ],
+        plan: [{ m: "u'v = qe^{rx}" }, { m: '\\int e^{kx}\\,dx = \\dfrac{1}{k}e^{kx} + C' }],
+        why: 'После выбора $v$ для $u$ остаётся уравнение с разделяющимися переменными.',
+        watch: 'При делении на $e^{-px}$ показатель меняет знак и складывается с показателем правой части.'
+      },
+      {
+        h: 'Общее решение',
+        lines: [
+          { t: 'Перемножаем $u$ и $v$:' },
+          { m: 'y = uv = (' + ce(A, Lk) + ' + C)' + E(lam) + ' = ' + gen('C') }
+        ],
+        plan: [{ m: 'y = uv' }]
+      },
+      cauchy('C'),
+      answer()
+    ];
+
+    // способ вариации постоянной
+    var stepsVar = [
+      {
+        h: 'Однородное уравнение',
+        lines: [
+          { t: 'Сначала решаем уравнение без правой части:' },
+          { m: lhs + ' = 0' },
+          { m: '\\dfrac{dy}{y} = ' + kd(lam) },
+          { t: 'Интегрируем:' },
+          { m: '\\ln|y| = ' + ex(lam) + ' + \\ln|C|' },
+          { m: 'y = C' + E(lam) }
+        ],
+        plan: [{ m: "y' + py = 0" }, { m: 'y = Ce^{-px}' }],
+        why: 'Решение однородного уравнения подсказывает, в каком виде искать решение исходного.',
+        watch: 'Знак показателя противоположен знаку коэффициента при $y$.'
+      },
+      {
+        h: 'Вариация постоянной',
+        lines: [
+          { t: 'Считаем $C$ функцией от $x$:' },
+          { m: 'y = C(x)' + E(lam) },
+          { m: "y' = C'(x)" + E(lam) + sgn(lam, 'C(x)' + E(lam)) },
+          { t: 'Подставляем в уравнение:' },
+          { m: "C'(x)" + E(lam) + sgn(lam, 'C(x)' + E(lam)) + pT('C(x)' + E(lam)) + ' = ' + rhs },
+          { t: 'Слагаемые с $C(x)$ сокращаются:' },
+          { m: "C'(x)" + E(lam) + ' = ' + rhs }
+        ],
+        plan: [{ m: 'y = C(x)e^{-px}' }, { m: "C'(x)e^{-px} = qe^{rx}" }],
+        why: 'При верной подстановке слагаемые с самой функцией $C(x)$ всегда сокращаются.'
+      },
+      {
+        h: 'Функция C(x)',
+        lines: [
+          { t: 'Делим обе части на $' + E(lam) + '$, то есть умножаем на $' + E(p) + '$:' },
+          { m: "C'(x) = " + ce(q, Lk) },
+          { m: 'C(x) = ' + uint('C_1') }
+        ],
+        plan: [{ m: '\\int e^{kx}\\,dx = \\dfrac{1}{k}e^{kx} + C' }],
+        why: 'Найденная функция $C(x)$ превращает решение однородного уравнения в решение исходного.',
+        watch: 'При делении на $e^{-px}$ показатель меняет знак и складывается с показателем правой части.'
+      },
+      {
+        h: 'Общее решение',
+        lines: [
+          { t: 'Подставляем $C(x)$:' },
+          { m: 'y = (' + ce(A, Lk) + ' + C_1)' + E(lam) + ' = ' + gen('C_1') }
+        ],
+        plan: [{ m: 'y = C(x)e^{-px}' }]
+      },
+      cauchy('C_1'),
+      answer()
+    ];
+
+    var traps = [
+      { a: 0, v: F.make(p, 1), q: 'Решите ещё раз уравнение без правой части: какой знак получается у показателя экспоненты?' },
+      (r !== p)
+        ? { a: 1, v: F.make(q, r - p), q: 'Проверьте показатель экспоненты, на которую делили: решение уравнения без правой части имеет вид $Ce^{-px}$.' }
+        : null,
+      { a: 1, v: F.make(q, 1), q: 'Чему равен $\\int e^{kx}\\,dx$? Не потеряли множитель $\\dfrac{1}{k}$?' },
+      { a: 2, v: F.make(y0, 1), q: 'При $x = 0$ слагаемое с $A$ тоже даёт вклад. Какое уравнение на $B$ получается из начального условия?' },
+      { a: 2, v: F.make(y0 + A, 1), q: 'Проверьте знак, когда переносили $A$ в другую часть равенства.' }
+    ];
+
+    var mids = [
+      { name: 'показатель экспоненты в u′ (или в C′(x))', tex: 'r + p', v: F.make(Lk, 1) }
+    ];
+
+    var tl = [], ml = [];
+    addTraps(traps, tl, ask, traps);
+    addMids(mids, ml, ask, mids);
+
+    return {
+      text: 'Решите задачу Коши. Ответ имеет вид $y = ' + form + '$: введите числа $\\lambda$, $A$ и $B$.',
+      given: [lhs + ' = ' + rhs, 'y(0) = ' + y0],
+      ask: ask,
+      methods: [
+        { id: 'bern', name: 'Бернулли', steps: stepsBern },
+        { id: 'var', name: 'Вариация постоянной', steps: stepsVar }
+      ],
+      steps: stepsBern,
+      traps: tl,
+      mids: ml
+    };
+  }
+
+  // ---------- возврат ----------
+
+  return {
+    tasks: {
+      separable: {
+        title: 'Уравнение с разделяющимися переменными',
+        sub: 'задача Коши',
+        group: 'Дифференциальные уравнения',
+        gen: genSeparable
+      },
+      linear1: {
+        title: 'Линейное уравнение первого порядка',
+        sub: 'метод Бернулли или вариации постоянной',
+        group: 'Дифференциальные уравнения',
+        gen: genLinear1
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT18 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // Список ненулевых целых для постоянных C1, C2
+  var NZ3 = [-3, -2, -1, 1, 2, 3];
+
+  // Вспомогательные записи
+  function cx(c, X) {
+    if (c === 1) return X;
+    if (c === -1) return '-' + X;
+    return String(c) + X;
+  }
+
+  function sgn(c, X) {
+    if (c > 0) return ' + ' + cx(c, X);
+    if (c < 0) return ' - ' + cx(0 - c, X);
+    return '';
+  }
+
+  function cnum(c) {
+    if (c > 0) return ' + ' + c;
+    if (c < 0) return ' - ' + (0 - c);
+    return '';
+  }
+
+  function ex(k) { return cx(k, 'x'); }
+
+  function E(k) { return 'e^{' + ex(k) + '}'; }
+
+  function ce(c, k) { return cx(c, E(k)); }
+
+  function ceS(c, k) {
+    if (c > 0) return ' + ' + ce(c, k);
+    if (c < 0) return ' - ' + ce(0 - c, k);
+    return '';
+  }
+
+  function lhs(p, q) { return "y''" + sgn(p, "y'") + sgn(q, 'y'); }
+
+  function chr(p, q) { return 'k^2' + sgn(p, 'k') + cnum(q); }
+
+  function dline(p, q, D) {
+    return 'D = ' + F.texP(p) + '^2 - 4 \\cdot ' + F.texP(q) + ' = ' + D;
+  }
+
+  function rline(p, s, k1, k2) {
+    var mp = String(0 - p);
+    return 'k_1 = \\dfrac{' + mp + ' - ' + s + '}{2} = ' + k1 +
+      ', \\quad k_2 = \\dfrac{' + mp + ' + ' + s + '}{2} = ' + k2;
+  }
+
+  function iT(n) { return n === 1 ? 'i' : String(n) + 'i'; }
+
+  function sup(r) {
+    var dig = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    var a = r < 0 ? 0 - r : r;
+    return (r < 0 ? '⁻' : '') + (a === 1 ? '' : dig.charAt(a)) + 'ˣ';
+  }
+
+  // Сравнение значений: дроби через F.eq, строки через ===
+  function sameV(x, y) {
+    if (typeof x === 'string' || typeof y === 'string') return x === y;
+    return F.eq(x, y);
+  }
+
+  // Ловушка: пропускается при совпадении с верным ответом поля a или с ловушкой того же поля
+  function addTrap(traps, ask, a, v, q) {
+    if (sameV(v, ask[a].v)) return;
+    for (var i = 0; i < traps.length; i++) {
+      if (traps[i].a === a && sameV(traps[i].v, v)) return;
+    }
+    traps.push({ a: a, v: v, q: q });
+  }
+
+  // Mid: пропускается при совпадении с ответом поля frac или с другим mid
+  function addMid(mids, ask, name, tex, v) {
+    for (var i = 0; i < ask.length; i++) {
+      if (ask[i].kind === 'frac' && F.eq(v, ask[i].v)) return;
+    }
+    for (var j = 0; j < mids.length; j++) {
+      if (F.eq(mids[j].v, v)) return;
+    }
+    mids.push({ name: name, tex: tex, v: v });
+  }
+
+  // Задача homog2: y'' + p·y' + q·y = 0, y(0) = y0, y'(0) = y1
+  function genHomog(R) {
+    var kind = R.pick(['real', 'double', 'complex']);
+    var k1 = 0, k2 = 0, k = 0, al = 0, be = 0, C1 = 0, C2 = 0;
+    var p = 0, q = 0, D = 0, s = 0, y0 = 0, y1 = 0;
+    var bx = '', trigG = '', gsol = '', rts = '', yc = '', trig = '', ans = '';
+    var ok = false, t, tmp;
+
+    for (t = 0; t < 200 && !ok; t++) {
+      if (kind === 'real') {
+        k1 = R.int(-5, 5);
+        k2 = R.int(-5, 5);
+        C1 = R.pick(NZ3);
+        C2 = R.pick(NZ3);
+        if (k1 > k2) { tmp = k1; k1 = k2; k2 = tmp; }
+        p = 0 - (k1 + k2);
+        q = k1 * k2;
+        D = p * p - 4 * q;
+        s = k2 - k1;
+        y0 = C1 + C2;
+        y1 = k1 * C1 + k2 * C2;
+        ok = k1 !== 0 && k2 !== 0 && k1 !== k2 && Math.abs(q) <= 20 && Math.abs(y1) <= 20;
+      } else if (kind === 'double') {
+        k = R.int(-4, 4);
+        C1 = R.pick(NZ3);
+        C2 = R.pick(NZ3);
+        p = 0 - 2 * k;
+        q = k * k;
+        D = 0;
+        y0 = C1;
+        y1 = k * C1 + C2;
+        ok = k !== 0 && Math.abs(y1) <= 20;
+      } else {
+        al = R.int(-3, 3);
+        be = R.int(1, 4);
+        C1 = R.pick(NZ3);
+        C2 = R.pick(NZ3);
+        p = 0 - 2 * al;
+        q = al * al + be * be;
+        D = -4 * be * be;
+        y0 = C1;
+        y1 = al * C1 + be * C2;
+        ok = Math.abs(y1) <= 20;
+      }
+    }
+
+    // Запасные варианты
+    if (!ok) {
+      if (kind === 'real') { k1 = -2; k2 = 3; C1 = 1; C2 = 2; }
+      else if (kind === 'double') { k = 2; C1 = 3; C2 = -2; }
+      else { al = -1; be = 2; C1 = 2; C2 = 1; }
+      if (kind === 'real') {
+        p = 0 - (k1 + k2);
+        q = k1 * k2;
+        D = p * p - 4 * q;
+        s = k2 - k1;
+        y0 = C1 + C2;
+        y1 = k1 * C1 + k2 * C2;
+      } else if (kind === 'double') {
+        p = 0 - 2 * k;
+        q = k * k;
+        D = 0;
+        y0 = C1;
+        y1 = k * C1 + C2;
+      } else {
+        p = 0 - 2 * al;
+        q = al * al + be * be;
+        D = -4 * be * be;
+        y0 = C1;
+        y1 = al * C1 + be * C2;
+      }
+    }
+
+    // Записи для комплексного вида
+    if (kind === 'complex') {
+      bx = be === 1 ? 'x' : String(be) + 'x';
+      trigG = 'C_1\\cos ' + bx + ' + C_2\\sin ' + bx;
+      gsol = al === 0 ? trigG : E(al) + '(' + trigG + ')';
+    }
+
+    var text;
+    if (kind === 'real') {
+      text = 'Решите задачу Коши. Ответ запишите в виде $y = C_1e^{k_1x} + C_2e^{k_2x}$, где $k_1 < k_2$, и введите $k_1$, $k_2$, $C_1$, $C_2$.';
+    } else if (kind === 'double') {
+      text = 'Решите задачу Коши. Ответ запишите в виде $y = (C_1 + C_2x)e^{kx}$ и введите $k$, $C_1$, $C_2$.';
+    } else {
+      text = 'Решите задачу Коши. Ответ запишите в виде $y = e^{\\alpha x}(C_1\\cos\\beta x + C_2\\sin\\beta x)$, где $\\beta > 0$, и введите $\\alpha$, $\\beta$, $C_1$, $C_2$.';
+    }
+
+    var given = [lhs(p, q) + ' = 0', 'y(0) = ' + y0, "y'(0) = " + y1];
+
+    var ask;
+    if (kind === 'real') {
+      ask = [
+        { kind: 'frac', s: 'k_1', n: 'Меньший корень k₁', v: F.make(k1, 1) },
+        { kind: 'frac', s: 'k_2', n: 'Больший корень k₂', v: F.make(k2, 1) },
+        { kind: 'frac', s: 'C_1', n: 'Постоянная C₁', v: F.make(C1, 1) },
+        { kind: 'frac', s: 'C_2', n: 'Постоянная C₂', v: F.make(C2, 1) }
+      ];
+    } else if (kind === 'double') {
+      ask = [
+        { kind: 'frac', s: 'k', n: 'Кратный корень k', v: F.make(k, 1) },
+        { kind: 'frac', s: 'C_1', n: 'Постоянная C₁', v: F.make(C1, 1) },
+        { kind: 'frac', s: 'C_2', n: 'Постоянная C₂', v: F.make(C2, 1) }
+      ];
+    } else {
+      ask = [
+        { kind: 'frac', s: '\\alpha', n: 'Действительная часть корня α', v: F.make(al, 1) },
+        { kind: 'frac', s: '\\beta', n: 'Мнимая часть корня β > 0', v: F.make(be, 1) },
+        { kind: 'frac', s: 'C_1', n: 'Постоянная C₁', v: F.make(C1, 1) },
+        { kind: 'frac', s: 'C_2', n: 'Постоянная C₂', v: F.make(C2, 1) }
+      ];
+    }
+
+    // Вопросы ловушек
+    var QS = "Проверьте знак в формуле корней $k_{1,2} = \\dfrac{-p \\pm \\sqrt{D}}{2}$, где $p$ коэффициент при $y'$.";
+    var QO = 'Поле $k_1$ для меньшего корня. Какой из корней меньше?';
+    var QH = 'Корни равны $\\dfrac{-p \\pm \\sqrt{D}}{2}$. Не забыли разделить на 2?';
+    var QC = 'Постоянная $C_1$ стоит при экспоненте с меньшим корнем $k_1$. Не перепутали постоянные?';
+    var QE = 'Проверьте знак, когда выражали $C_1$ из уравнения $C_1 + C_2 = y(0)$.';
+    var QT = 'Проверьте знак, когда переносили слагаемое с $C_1$ в другую часть равенства.';
+    var QDS = 'Кратный корень равен $-\\dfrac{p}{2}$. Проверьте знак.';
+    var QDH = 'Кратный корень равен $-\\dfrac{p}{2}$. Не забыли разделить на 2?';
+    var QDP = 'Производная от $(C_1 + C_2x)e^{kx}$ состоит из двух слагаемых. При $x = 0$ подставили оба?';
+    var QAS = 'Действительная часть корней равна $-\\dfrac{p}{2}$. Проверьте знак.';
+    var QAH = 'Корни равны $\\dfrac{-p \\pm \\sqrt{D}}{2}$. Разделили на 2 обе части, и действительную, и мнимую?';
+    var QAR = 'Мнимая часть равна $\\dfrac{\\sqrt{|D|}}{2}$. Извлекли корень из $|D|$?';
+    var QAW = 'Корни имеют вид $\\alpha \\pm \\beta i$: $\\alpha$ стоит без $i$, а $\\beta$ множитель при $i$.';
+    var QAD = 'В производной есть и слагаемое от множителя $e^{\\alpha x}$. Учли его при $x = 0$?';
+
+    // Шаг 2: корни
+    var l2;
+    if (kind === 'real') {
+      l2 = [
+        { m: dline(p, q, D) },
+        { t: 'Дискриминант положительный: корни действительные и разные.' },
+        { m: rline(p, s, k1, k2) }
+      ];
+    } else if (kind === 'double') {
+      l2 = [
+        { m: dline(p, q, D) },
+        { t: 'Дискриминант равен нулю: корень один, кратный.' },
+        { m: 'k_1 = k_2 = \\dfrac{' + String(0 - p) + '}{2} = ' + k }
+      ];
+    } else {
+      rts = al === 0 ? '\\pm ' + iT(be) : String(al) + ' \\pm ' + iT(be);
+      l2 = [
+        { m: dline(p, q, D) },
+        { t: 'Дискриминант отрицательный: корни комплексные сопряжённые.' },
+        { m: '\\sqrt{D} = \\sqrt{' + D + '} = ' + iT(2 * be) },
+        { m: 'k_{1,2} = \\dfrac{' + String(0 - p) + ' \\pm ' + iT(2 * be) + '}{2} = ' + rts },
+        { m: '\\alpha = ' + al + ', \\quad \\beta = ' + be }
+      ];
+    }
+
+    // Шаг 3: общее решение
+    var l3;
+    if (kind === 'real') {
+      l3 = [
+        { t: 'Корни разные, каждому соответствует своя экспонента:' },
+        { m: 'y = C_1' + E(k1) + ' + C_2' + E(k2) }
+      ];
+    } else if (kind === 'double') {
+      l3 = [
+        { t: 'Корень кратный, вторую функцию получаем умножением экспоненты на $x$:' },
+        { m: 'y = (C_1 + C_2x)' + E(k) }
+      ];
+    } else {
+      l3 = [
+        { t: 'Паре корней $\\alpha \\pm \\beta i$ соответствуют функции $e^{\\alpha x}\\cos\\beta x$ и $e^{\\alpha x}\\sin\\beta x$:' },
+        { m: 'y = ' + gsol }
+      ];
+    }
+
+    // Шаг 4: производная
+    var l4;
+    if (kind === 'real') {
+      l4 = [
+        { t: 'Дифференцируем общее решение:' },
+        { m: "y' = " + cx(k1, 'C_1' + E(k1)) + sgn(k2, 'C_2' + E(k2)) }
+      ];
+    } else if (kind === 'double') {
+      l4 = [
+        { t: 'Дифференцируем общее решение:' },
+        { m: "y' = C_2" + E(k) + sgn(k, '(C_1 + C_2x)' + E(k)) }
+      ];
+    } else if (al !== 0) {
+      l4 = [
+        { t: 'Дифференцируем общее решение:' },
+        // в одну строку не влезает в экран телефона: второе слагаемое переносим внутри формулы
+        { m: "\\begin{aligned} y' &= " + cx(al, E(al) + '(' + trigG + ')') + ' \\\\ &\\qquad + ' + E(al) +
+          '(' + cx(0 - be, 'C_1\\sin ' + bx) + sgn(be, 'C_2\\cos ' + bx) + ') \\end{aligned}' }
+      ];
+    } else {
+      l4 = [
+        { t: 'Дифференцируем общее решение:' },
+        { m: "y' = " + cx(0 - be, 'C_1\\sin ' + bx) + sgn(be, 'C_2\\cos ' + bx) }
+      ];
+    }
+
+    // Шаг 5: начальные условия
+    var l5;
+    if (kind === 'real') {
+      l5 = [
+        { t: 'Подставляем $x = 0$, экспоненты равны 1:' },
+        { m: 'y(0) = C_1 + C_2 = ' + y0 },
+        { m: "y'(0) = " + cx(k1, 'C_1') + sgn(k2, 'C_2') + ' = ' + y1 }
+      ];
+    } else if (kind === 'double') {
+      l5 = [
+        { t: 'Подставляем $x = 0$, экспонента равна 1:' },
+        { m: 'y(0) = C_1 = ' + y0 },
+        { m: "y'(0) = C_2" + sgn(k, 'C_1') + ' = ' + y1 }
+      ];
+    } else {
+      yc = al !== 0 ? cx(al, 'C_1') + sgn(be, 'C_2') : cx(be, 'C_2');
+      l5 = [
+        { t: 'Подставляем $x = 0$: $e^{0} = 1$, $\\cos 0 = 1$, $\\sin 0 = 0$.' },
+        { m: 'y(0) = C_1 = ' + y0 },
+        { m: "y'(0) = " + yc + ' = ' + y1 }
+      ];
+    }
+
+    // Шаг 6: постоянные
+    var l6;
+    if (kind === 'real') {
+      l6 = [
+        { t: 'Из первого уравнения $C_1 = ' + y0 + ' - C_2$. Подставляем во второе:' },
+        { m: 'C_2 = \\dfrac{' + y1 + ' - ' + F.texP(k1) + ' \\cdot ' + F.texP(y0) + '}{' + k2 + ' - ' + F.texP(k1) + '} = ' + C2 },
+        { m: 'C_1 = ' + y0 + ' - ' + F.texP(C2) + ' = ' + C1 },
+        { t: 'Решение задачи Коши:' },
+        { m: 'y = ' + ce(C1, k1) + ceS(C2, k2) }
+      ];
+    } else if (kind === 'double') {
+      l6 = [
+        { m: 'C_1 = ' + y0 },
+        { m: 'C_2 = ' + y1 + ' - ' + F.texP(k) + ' \\cdot ' + F.texP(y0) + ' = ' + C2 },
+        { t: 'Решение задачи Коши:' },
+        { m: 'y = (' + C1 + sgn(C2, 'x') + ')' + E(k) }
+      ];
+    } else {
+      trig = cx(C1, '\\cos ' + bx) + sgn(C2, '\\sin ' + bx);
+      ans = al === 0 ? trig : E(al) + '(' + trig + ')';
+      l6 = [
+        { m: 'C_1 = ' + y0 },
+        { m: al !== 0 ? 'C_2 = \\dfrac{' + y1 + ' - ' + F.texP(al) + ' \\cdot ' + F.texP(y0) + '}{' + be + '} = ' + C2 : (be === 1 ? 'C_2 = ' + C2 : 'C_2 = \\dfrac{' + y1 + '}{' + be + '} = ' + C2) },
+        { t: 'Решение задачи Коши:' },
+        { m: 'y = ' + ans }
+      ];
+    }
+
+    var steps = [
+      {
+        h: 'Характеристическое уравнение',
+        lines: [
+          { t: "Подставляем $y = e^{kx}$ и делим на $e^{kx}$: $y''$ заменяется на $k^2$, $y'$ на $k$, а $y$ на 1." },
+          { m: chr(p, q) + ' = 0' }
+        ],
+        plan: [
+          { t: "Замените $y''$ на $k^2$, $y'$ на $k$, а $y$ на 1." },
+          { m: 'k^2 + pk + q = 0' }
+        ],
+        why: 'Функция $e^{kx}$ решает уравнение ровно тогда, когда $k$ корень этого квадратного уравнения.',
+        watch: 'Коэффициенты переходят в характеристическое уравнение вместе со знаками.'
+      },
+      {
+        h: 'Корни',
+        lines: l2,
+        plan: [
+          { m: 'D = p^2 - 4q' },
+          { m: 'k_{1,2} = \\dfrac{-p \\pm \\sqrt{D}}{2}' },
+          { t: 'При $D < 0$ корень из дискриминанта мнимый: $\\sqrt{D} = i\\sqrt{|D|}$.' }
+        ],
+        why: 'Знак дискриминанта определяет вид общего решения.',
+        watch: 'На 2 делится весь числитель: и $-p$, и корень из дискриминанта.'
+      },
+      {
+        h: 'Общее решение',
+        lines: l3,
+        plan: [
+          { m: 'D > 0: \\quad y = C_1e^{k_1x} + C_2e^{k_2x}' },
+          { m: 'D = 0: \\quad y = (C_1 + C_2x)e^{kx}' },
+          { m: 'D < 0, \\; k_{1,2} = \\alpha \\pm \\beta i: \\quad y = e^{\\alpha x}(C_1\\cos\\beta x + C_2\\sin\\beta x)' }
+        ],
+        why: 'Общее решение однородного уравнения второго порядка складывается из двух независимых решений с произвольными постоянными.',
+        watch: 'При кратном корне вторая функция $xe^{kx}$, а не ещё одна $e^{kx}$.'
+      },
+      {
+        h: 'Производная',
+        lines: l4,
+        plan: [
+          { m: "(e^{kx})' = ke^{kx}, \\quad (uv)' = u'v + uv'" },
+          { m: "(\\cos\\beta x)' = -\\beta\\sin\\beta x, \\quad (\\sin\\beta x)' = \\beta\\cos\\beta x" }
+        ],
+        why: "Второе начальное условие задаёт значение производной, поэтому нужна $y'$.",
+        watch: 'Не теряйте множитель $k$ при дифференцировании $e^{kx}$.'
+      },
+      {
+        h: 'Начальные условия',
+        lines: l5,
+        plan: [
+          { t: 'Подставьте $x = 0$ в общее решение и в производную и приравняйте к заданным значениям.' }
+        ],
+        why: 'Два условия дают систему из двух уравнений для $C_1$ и $C_2$.',
+        watch: 'При $x = 0$ экспонента и косинус равны 1, синус равен 0.'
+      },
+      {
+        h: 'Постоянные',
+        lines: l6,
+        plan: [
+          { t: 'Решите систему относительно $C_1$ и $C_2$ и подставьте постоянные в общее решение.' }
+        ]
+      }
+    ];
+
+    // Ловушки
+    var traps = [];
+    if (kind === 'real') {
+      addTrap(traps, ask, 0, F.make(0 - k2, 1), QS);
+      addTrap(traps, ask, 1, F.make(0 - k1, 1), QS);
+      addTrap(traps, ask, 0, F.make(k2, 1), QO);
+      addTrap(traps, ask, 1, F.make(k1, 1), QO);
+      addTrap(traps, ask, 0, F.make(2 * k1, 1), QH);
+      addTrap(traps, ask, 1, F.make(2 * k2, 1), QH);
+      addTrap(traps, ask, 2, F.make(C2, 1), QC);
+      addTrap(traps, ask, 3, F.make(C1, 1), QC);
+      addTrap(traps, ask, 2, F.make(y0 + C2, 1), QE);
+      addTrap(traps, ask, 3, F.make(y1 + k1 * y0, k2 - k1), QT);
+    } else if (kind === 'double') {
+      addTrap(traps, ask, 0, F.make(0 - k, 1), QDS);
+      addTrap(traps, ask, 0, F.make(2 * k, 1), QDH);
+      addTrap(traps, ask, 2, F.make(y1, 1), QDP);
+      addTrap(traps, ask, 2, F.make(y1 + k * y0, 1), QT);
+    } else {
+      addTrap(traps, ask, 0, F.make(0 - al, 1), QAS);
+      addTrap(traps, ask, 0, F.make(2 * al, 1), QAH);
+      addTrap(traps, ask, 1, F.make(2 * be, 1), QAH);
+      addTrap(traps, ask, 1, F.make(2 * be * be, 1), QAR);
+      addTrap(traps, ask, 0, F.make(be, 1), QAW);
+      addTrap(traps, ask, 1, F.make(al, 1), QAW);
+      addTrap(traps, ask, 3, F.make(y1, be), QAD);
+      addTrap(traps, ask, 3, F.make(y1 + al * y0, be), QT);
+    }
+
+    // Промежуточные числа
+    var mids = [];
+    addMid(mids, ask, 'дискриминант', 'D', F.make(D, 1));
+    addMid(mids, ask, 'число −p в формуле корней', '-p', F.make(0 - p, 1));
+    if (kind === 'real') {
+      addMid(mids, ask, 'корень из дискриминанта', '\\sqrt{D}', F.make(s, 1));
+      if (y0 !== 0) addMid(mids, ask, 'произведение k₁·y(0)', 'k_1y(0)', F.make(k1 * y0, 1));
+      addMid(mids, ask, "числитель в формуле для C₂", "y'(0) - k_1y(0)", F.make(y1 - k1 * y0, 1));
+    } else if (kind === 'double') {
+      addMid(mids, ask, 'произведение k·C₁', 'kC_1', F.make(k * y0, 1));
+    } else {
+      addMid(mids, ask, 'корень из модуля дискриминанта', '\\sqrt{|D|}', F.make(2 * be, 1));
+      if (al !== 0) addMid(mids, ask, 'произведение α·y(0)', '\\alpha y(0)', F.make(al * y0, 1));
+      addMid(mids, ask, "числитель в формуле для C₂", "y'(0) - \\alpha y(0)", F.make(y1 - al * y0, 1));
+    }
+
+    return {
+      text: text,
+      given: given,
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // Задача nonhom2: y'' + p·y' + q·y = f(x), частное решение подбором
+  function genNonhom(R) {
+    var kind = R.pick(['exp', 'res', 'poly']);
+    var k1 = 0, k2 = 0, r = 0, u = 0, A = 0, B = 0;
+    var p = 0, q = 0, D = 0, s = 0, P = 0, L = 0, c = 0, f1 = 0, f0 = 0;
+    var rhs = '', hom = '', yp = '', ypS = '', left = '', free = '', mid = '';
+    var ok = false, t, tmp;
+
+    // Подбор чисел: вид выбран один раз, в попытке меняются только числа
+    for (t = 0; t < 200 && !ok; t++) {
+      if (kind === 'exp') {
+        k1 = R.int(-4, 4);
+        k2 = R.int(-4, 4);
+        r = R.pick(NZ3);
+        A = R.pick(NZ3);
+        if (k1 > k2) { tmp = k1; k1 = k2; k2 = tmp; }
+        p = 0 - (k1 + k2);
+        q = k1 * k2;
+        D = p * p - 4 * q;
+        s = k2 - k1;
+        P = r * r + p * r + q;
+        c = A * P;
+        ok = k1 !== 0 && k2 !== 0 && k1 !== k2 && r !== k1 && r !== k2 && Math.abs(c) <= 30;
+      } else if (kind === 'res') {
+        r = R.pick(NZ3);
+        u = R.int(-4, 4);
+        A = R.pick(NZ3);
+        k1 = Math.min(r, u);
+        k2 = Math.max(r, u);
+        p = 0 - (r + u);
+        q = r * u;
+        D = p * p - 4 * q;
+        s = k2 - k1;
+        L = 2 * r + p;
+        c = A * L;
+        ok = u !== 0 && u !== r && Math.abs(c) <= 30;
+      } else {
+        k1 = R.int(-4, 4);
+        k2 = R.int(-4, 4);
+        A = R.pick(NZ3);
+        B = R.int(-4, 4);
+        if (k1 > k2) { tmp = k1; k1 = k2; k2 = tmp; }
+        p = 0 - (k1 + k2);
+        q = k1 * k2;
+        D = p * p - 4 * q;
+        s = k2 - k1;
+        f1 = q * A;
+        f0 = p * A + q * B;
+        ok = k1 !== 0 && k2 !== 0 && k1 !== k2 && B !== 0 &&
+          Math.abs(f1) <= 30 && Math.abs(f0) <= 30;
+      }
+    }
+
+    // Запасные варианты, без новых вызовов R
+    if (!ok) {
+      if (kind === 'exp') { k1 = 1; k2 = 3; r = -1; A = 2; }
+      else if (kind === 'res') { r = 2; u = 3; A = -3; k1 = 2; k2 = 3; }
+      else { k1 = -2; k2 = 1; A = 3; B = 1; }
+      p = 0 - (k1 + k2);
+      q = k1 * k2;
+      D = p * p - 4 * q;
+      s = k2 - k1;
+      if (kind === 'exp') { P = r * r + p * r + q; c = A * P; }
+      else if (kind === 'res') { L = 2 * r + p; c = A * L; }
+      else { f1 = q * A; f0 = p * A + q * B; }
+    }
+
+    // Записи
+    if (kind === 'poly') {
+      rhs = cx(f1, 'x') + cnum(f0);
+      yp = cx(A, 'x') + cnum(B);
+      ypS = sgn(A, 'x') + cnum(B);
+    } else {
+      rhs = ce(c, r);
+      yp = kind === 'exp' ? ce(A, r) : cx(A, 'x' + E(r));
+      ypS = kind === 'exp' ? ceS(A, r) : sgn(A, 'x' + E(r));
+    }
+    hom = 'C_1' + E(k1) + ' + C_2' + E(k2);
+
+    var text = kind === 'poly'
+      ? 'Найдите частное решение уравнения методом подбора: выберите вид частного решения и найдите коэффициенты $A$ и $B$.'
+      : 'Найдите частное решение уравнения методом подбора: выберите вид частного решения и найдите коэффициент $A$.';
+
+    var given = [lhs(p, q) + ' = ' + rhs];
+
+    var ask;
+    if (kind === 'poly') {
+      ask = [
+        { kind: 'choice', n: 'Вид частного решения', opts: [
+          { id: 'ax', t: 'A·x' },
+          { id: 'axb', t: 'A·x + B' },
+          { id: 'xaxb', t: 'x·(A·x + B)' }
+        ], v: 'axb' },
+        { kind: 'frac', s: 'A', n: 'Коэффициент A', v: F.make(A, 1) },
+        { kind: 'frac', s: 'B', n: 'Коэффициент B', v: F.make(B, 1) }
+      ];
+    } else {
+      ask = [
+        { kind: 'choice', n: 'Вид частного решения', opts: [
+          { id: 'a', t: 'A·e' + sup(r) },
+          { id: 'ax', t: 'A·x·e' + sup(r) },
+          { id: 'ax2', t: 'A·x²·e' + sup(r) }
+        ], v: kind === 'exp' ? 'a' : 'ax' },
+        { kind: 'frac', s: 'A', n: 'Коэффициент A', v: F.make(A, 1) }
+      ];
+    }
+
+    // Вопросы ловушек
+    var QK = 'Сравните показатель $r$ правой части с корнями характеристического уравнения. Сколько корней совпало с $r$?';
+    var QK2 = 'Множитель $x^2$ нужен, только если оба корня характеристического уравнения равны $r$. Так ли здесь?';
+    var QSG = 'Проверьте знаки, когда подставляли $y_{\\text{ч}}$ и его производные в уравнение.';
+    var QR = 'Какие множители появляются у $Ae^{rx}$ после первого и второго дифференцирования?';
+    var QDV = 'После подстановки слева стоит $A$ с числовым множителем. Разделили правую часть на этот множитель?';
+    var QY2 = "Продифференцируйте $A(1 + rx)e^{rx}$ ещё раз по правилу произведения. Сколько раз в $y_{\\text{ч}}''$ появляется слагаемое $rAe^{rx}$?";
+    var QP = "Слагаемое $p\\,y_{\\text{ч}}'$ тоже даёт часть без $x$. Учли его?";
+    var QF = 'Частное решение берут полным многочленом той же степени, что правая часть: со всеми коэффициентами, даже если свободного члена в правой части нет.';
+    var QX = 'Множитель $x$ нужен, только если 0 корень характеристического уравнения. Есть ли среди корней ноль?';
+    var QAX = "При $y_{\\text{ч}} = Ax + B$ слагаемое с $x$ даёт только $q\\,y_{\\text{ч}}$, ведь $y_{\\text{ч}}' = A$ число. На какой коэффициент вы делили?";
+    var QQ = 'Коэффициент при $x$ слева равен $qA$. Разделили на $q$?';
+    var QPA = "Слагаемое $p\\,y_{\\text{ч}}' = pA$ тоже входит в свободный член. Учли его?";
+    var QSB = 'Проверьте знак, когда переносили $pA$ в другую часть равенства.';
+
+    // Шаг 2: вид частного решения
+    var l2;
+    if (kind === 'exp') {
+      l2 = [
+        { t: 'Правая часть $' + rhs + '$, показатель экспоненты $r = ' + r + '$. Он не совпадает ни с одним корнем, поэтому:' },
+        { m: 'y_{\\text{ч}} = A' + E(r) }
+      ];
+    } else if (kind === 'res') {
+      l2 = [
+        { t: 'Правая часть $' + rhs + '$, показатель экспоненты $r = ' + r + '$. Он совпадает с простым корнем $k = ' + r + '$, поэтому добавляем множитель $x$:' },
+        { m: 'y_{\\text{ч}} = Ax' + E(r) }
+      ];
+    } else {
+      l2 = [
+        { t: 'Правая часть $' + rhs + '$: многочлен первой степени, показатель $r = 0$. Число 0 не корень характеристического уравнения, поэтому:' },
+        { m: 'y_{\\text{ч}} = Ax + B' }
+      ];
+      if (f0 === 0) {
+        l2.push({ t: 'Слагаемое $B$ берём, даже если в правой части нет свободного члена.' });
+      }
+    }
+
+    // Шаг 3: производные
+    var l3;
+    if (kind === 'exp') {
+      l3 = [
+        { m: "y_{\\text{ч}}' = " + cx(r, 'A' + E(r)) },
+        { m: "y_{\\text{ч}}'' = " + cx(r * r, 'A' + E(r)) }
+      ];
+    } else if (kind === 'res') {
+      l3 = [
+        { t: 'Дифференцируем произведение:' },
+        { m: "y_{\\text{ч}}' = A" + E(r) + sgn(r, 'Ax' + E(r)) + ' = A(1' + sgn(r, 'x') + ')' + E(r) },
+        { m: "y_{\\text{ч}}'' = " + cx(r, 'A' + E(r)) + sgn(r, 'A(1' + sgn(r, 'x') + ')' + E(r)) +
+          ' = A(' + (2 * r) + sgn(r * r, 'x') + ')' + E(r) }
+      ];
+    } else {
+      l3 = [
+        { m: "y_{\\text{ч}}' = A" },
+        { m: "y_{\\text{ч}}'' = 0" }
+      ];
+    }
+
+    // Шаг 4: коэффициенты
+    var l4, h4, why4, watch4, plan4;
+    if (kind === 'exp') {
+      h4 = 'Коэффициент A';
+      l4 = [
+        { t: 'Подставляем в уравнение и делим обе части на $' + E(r) + '$:' },
+        { m: cx(r * r, 'A') + sgn(p * r, 'A') + sgn(q, 'A') + ' = ' + c },
+        { m: 'A = \\dfrac{' + c + '}{' + P + '} = ' + A }
+      ];
+      why4 = 'Равенство должно выполняться при всех $x$, отсюда уравнение на $A$.';
+      watch4 = 'Множитель при $A$ равен значению характеристического многочлена в точке $r$, он не равен нулю.';
+      plan4 = [{ t: 'Подставьте $y_{\\text{ч}}$ и его производные в уравнение, сократите на $e^{rx}$ и найдите $A$.' }];
+    } else if (kind === 'res') {
+      h4 = 'Коэффициент A';
+      l4 = [
+        { t: 'Подставляем в уравнение:' },
+        { m: 'A(' + (2 * r) + sgn(r * r, 'x') + ')' + E(r) +
+          sgn(p, 'A(1' + sgn(r, 'x') + ')' + E(r)) + sgn(q, 'Ax' + E(r)) + ' = ' + rhs },
+        { t: 'Делим на $' + E(r) + '$. Слагаемые с $x$ сокращаются, так как $r$ корень характеристического уравнения:' },
+        { m: cx(r * r, 'Ax') + sgn(p * r, 'Ax') + sgn(q, 'Ax') + ' = 0' },
+        { t: 'Остаются слагаемые без $x$:' },
+        { m: cx(2 * r, 'A') + sgn(p, 'A') + ' = ' + c },
+        { m: 'A = \\dfrac{' + c + '}{' + L + '} = ' + A }
+      ];
+      why4 = 'Равенство должно выполняться при всех $x$, отсюда уравнение на $A$.';
+      watch4 = "Множитель при $A$ равен $2r + p$: слагаемое $p\\,y_{\\text{ч}}'$ тоже даёт часть без $x$.";
+      plan4 = [{ t: 'Подставьте $y_{\\text{ч}}$ и его производные в уравнение, сократите на $e^{rx}$ и найдите $A$.' }];
+    } else {
+      h4 = 'Коэффициенты A и B';
+      left = p !== 0 ? cx(p, 'A') + sgn(q, '(Ax + B)') : cx(q, '(Ax + B)');
+      free = p !== 0 ? cx(p, 'A') + sgn(q, 'B') : cx(q, 'B');
+      mid = p !== 0 ? ' - ' + F.texP(p * A) : '';
+      l4 = [
+        { t: 'Подставляем в уравнение:' },
+        { m: left + ' = ' + rhs },
+        { t: 'Приравниваем коэффициенты при $x$ и свободные члены:' },
+        { m: cx(q, 'A') + ' = ' + f1 + ', \\quad ' + free + ' = ' + f0 },
+        { m: 'A = \\dfrac{' + f1 + '}{' + q + '} = ' + A },
+        { m: 'B = \\dfrac{' + f0 + mid + '}{' + q + '} = ' + B }
+      ];
+      why4 = 'Многочлены равны при всех $x$, только если равны их коэффициенты при одинаковых степенях.';
+      watch4 = "Слагаемое $p\\,y_{\\text{ч}}' = pA$ входит в свободный член.";
+      plan4 = [{ t: 'Подставьте $y_{\\text{ч}}$ и его производные в уравнение и приравняйте коэффициенты при $x$ и свободные члены.' }];
+    }
+
+    var steps = [
+      {
+        h: 'Характеристическое уравнение',
+        lines: [
+          { t: 'Составляем характеристическое уравнение для однородного уравнения:' },
+          { m: chr(p, q) + ' = 0' },
+          { m: dline(p, q, D) },
+          { m: rline(p, s, k1, k2) },
+          { m: 'y_{\\text{оо}} = ' + hom }
+        ],
+        plan: [
+          { m: 'k^2 + pk + q = 0, \\quad k_{1,2} = \\dfrac{-p \\pm \\sqrt{D}}{2}' },
+          { m: 'y_{\\text{оо}} = C_1e^{k_1x} + C_2e^{k_2x}' }
+        ],
+        why: 'Корни нужны, чтобы выбрать вид частного решения и записать общее решение.',
+        watch: 'Характеристическое уравнение составляют по левой части, правую часть не трогают.'
+      },
+      {
+        h: 'Вид частного решения',
+        lines: l2,
+        plan: [
+          { t: 'Запишите правую часть в виде $e^{rx}P(x)$, где $P(x)$ многочлен; у многочлена без экспоненты $r = 0$.' },
+          { m: 'y_{\\text{ч}} = x^m e^{rx} Q(x)' },
+          { t: 'Здесь $Q(x)$ многочлен той же степени, что $P(x)$, с неизвестными коэффициентами, а $m$ равно числу корней характеристического уравнения, равных $r$ (0, если $r$ не корень).' }
+        ],
+        why: 'Вид частного решения повторяет вид правой части, а совпадение с корнем требует множителя $x$.',
+        watch: 'Если $r$ совпал с корнем, а множитель $x$ не взят, после подстановки слева получится ноль.'
+      },
+      {
+        h: 'Производные',
+        lines: l3,
+        plan: [
+          { t: 'Найдите первую и вторую производные $y_{\\text{ч}}$.' },
+          { m: "(e^{rx})' = re^{rx}, \\quad (uv)' = u'v + uv'" }
+        ],
+        why: 'Производные нужны для подстановки в уравнение.',
+        watch: 'Не теряйте множитель $r$ при дифференцировании $e^{rx}$.'
+      },
+      {
+        h: h4,
+        lines: l4,
+        plan: plan4,
+        why: why4,
+        watch: watch4
+      },
+      {
+        h: 'Общее решение',
+        lines: [
+          { m: 'y_{\\text{ч}} = ' + yp },
+          { t: 'Общее решение неоднородного уравнения равно сумме $y_{\\text{оо}}$ и $y_{\\text{ч}}$:' },
+          { m: 'y = ' + hom + ypS }
+        ],
+        plan: [{ m: 'y = y_{\\text{оо}} + y_{\\text{ч}}' }],
+        why: 'Так описываются все решения неоднородного уравнения.'
+      }
+    ];
+
+    // Ловушки
+    var traps = [];
+    if (kind === 'exp') {
+      addTrap(traps, ask, 0, 'ax', QK);
+      addTrap(traps, ask, 0, 'ax2', QK2);
+      addTrap(traps, ask, 1, F.make(0 - A, 1), QSG);
+      if (1 + p + q !== 0) addTrap(traps, ask, 1, F.make(c, 1 + p + q), QR);
+      addTrap(traps, ask, 1, F.make(c, 1), QDV);
+    } else if (kind === 'res') {
+      addTrap(traps, ask, 0, 'a', QK);
+      addTrap(traps, ask, 0, 'ax2', QK2);
+      addTrap(traps, ask, 1, F.make(0 - A, 1), QSG);
+      addTrap(traps, ask, 1, F.make(c, r + p), QY2);
+      addTrap(traps, ask, 1, F.make(c, 2 * r), QP);
+    } else {
+      addTrap(traps, ask, 0, 'ax', QF);
+      addTrap(traps, ask, 0, 'xaxb', QX);
+      if (p !== 0) addTrap(traps, ask, 1, F.make(f1, p), QAX);
+      addTrap(traps, ask, 1, F.make(f1, 1), QQ);
+      addTrap(traps, ask, 2, F.make(f0, q), QPA);
+      addTrap(traps, ask, 2, F.make(f0 + p * A, q), QSB);
+    }
+
+    // Промежуточные числа
+    var mids = [];
+    addMid(mids, ask, 'дискриминант', 'D', F.make(D, 1));
+    addMid(mids, ask, 'число −p в формуле корней', '-p', F.make(0 - p, 1));
+    addMid(mids, ask, 'корень из дискриминанта', '\\sqrt{D}', F.make(s, 1));
+    addMid(mids, ask, 'меньший корень характеристического уравнения', 'k_1', F.make(k1, 1));
+    addMid(mids, ask, 'больший корень характеристического уравнения', 'k_2', F.make(k2, 1));
+    if (kind === 'exp') {
+      addMid(mids, ask, 'множитель при A после подстановки', 'r^2 + pr + q', F.make(P, 1));
+      addMid(mids, ask, 'множитель из второй производной', 'r^2', F.make(r * r, 1));
+      if (p !== 0) addMid(mids, ask, 'множитель из слагаемого p·y′', 'pr', F.make(p * r, 1));
+    } else if (kind === 'res') {
+      addMid(mids, ask, 'множитель при A после подстановки', '2r + p', F.make(L, 1));
+      addMid(mids, ask, 'множитель без x из второй производной', '2r', F.make(2 * r, 1));
+      addMid(mids, ask, 'множитель при x из второй производной', 'r^2', F.make(r * r, 1));
+      if (p !== 0) addMid(mids, ask, 'множитель при x из слагаемого p·y′', 'pr', F.make(p * r, 1));
+    } else {
+      if (p !== 0) addMid(mids, ask, 'слагаемое pA в свободном члене', 'pA', F.make(p * A, 1));
+      addMid(mids, ask, 'числитель в формуле для B', 'qB', F.make(f0 - p * A, 1));
+    }
+
+    return {
+      text: text,
+      given: given,
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  return {
+    tasks: {
+      homog2: {
+        title: 'Однородное уравнение второго порядка',
+        sub: 'характеристическое уравнение, задача Коши',
+        group: 'Дифференциальные уравнения',
+        gen: genHomog
+      },
+      nonhom2: {
+        title: 'Неоднородное уравнение второго порядка',
+        sub: 'частное решение подбором',
+        group: 'Дифференциальные уравнения',
+        gen: genNonhom
+      }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT19 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (F) {
+  'use strict';
+
+  // НОД для неотрицательных целых
+  function gcd(x, y) {
+    while (y) { var t = x % y; x = y; y = t; }
+    return x;
+  }
+
+  // 1/t в TeX
+  function fr(t) { return F.tex(F.make(1, t)); }
+
+  // Ловушка: поле a, значение v, вопрос q (пропуск равного ответу и повторов того же поля)
+  function addTrap(traps, a, v, q, ask) {
+    if (F.eq(v, ask[a].v)) return;
+    for (var i = 0; i < traps.length; i++) {
+      if (traps[i].a === a && F.eq(traps[i].v, v)) return;
+    }
+    traps.push({ a: a, v: v, q: q });
+  }
+
+  // Промежуточное число: не равно ответам и не повторяется
+  function addMid(mids, name, tex, v, ask) {
+    for (var i = 0; i < ask.length; i++) if (F.eq(v, ask[i].v)) return;
+    for (var j = 0; j < mids.length; j++) if (F.eq(mids[j].v, v)) return;
+    mids.push({ name: name, tex: tex, v: v });
+  }
+
+  // Списки
+  var NZ4 = [-4, -3, -2, -1, 1, 2, 3, 4];
+  var NZ8 = [-8, -7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8];
+  var C5 = [1, 2, 3, 4, 5];
+  var D9 = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+  // Общий вопрос ловушки «другое начало суммы» для видов geom и two
+  var QS = 'С какого номера $n$ начинается сумма? Первый член ряда получается подстановкой именно этого номера.';
+
+  // ===== Задача radius =====
+  function genRadius(R) {
+    var kind = R.pick(['ab', 'cn']);
+    var a, b, s, sg, x0, c, d, i, ok = false;
+    for (i = 0; i < 200; i++) {
+      if (kind === 'ab') {
+        a = R.int(1, 5); b = R.int(1, 5); s = R.pick([0, 1, 2]); sg = R.pick([1, -1]); x0 = R.pick(NZ4);
+        if (gcd(a, b) === 1 && a !== b) { ok = true; break; }
+      } else {
+        c = R.int(2, 5); d = R.int(1, 5); sg = R.pick([1, -1]); x0 = R.pick(NZ4);
+        ok = true; break;
+      }
+    }
+    if (!ok) {
+      if (kind === 'ab') { a = 2; b = 3; s = 1; sg = 1; x0 = 1; }
+      else { c = 3; d = 1; sg = 1; x0 = -2; }
+    }
+
+    var xm = x0 > 0 ? 'x - ' + x0 : 'x + ' + Math.abs(x0);
+    var br = '(' + xm + ')';
+
+    // Общий член ряда
+    function uT(e, nn, dn) {
+      var numParts = [];
+      if (sg === -1) numParts.push('(-1)^' + e);
+      if (kind === 'ab' && a > 1) numParts.push(String(a) + '^' + e);
+      var num = (numParts.length ? numParts.join(' \\cdot ') + ' ' : '') + br + '^' + e;
+      if (kind === 'ab') {
+        var denParts = [];
+        if (s === 1) denParts.push(nn);
+        if (s === 2) denParts.push(nn + '^2');
+        if (b > 1) denParts.push(String(b) + '^' + e);
+        return denParts.length ? '\\dfrac{' + num + '}{' + denParts.join(' \\cdot ') + '}' : num;
+      }
+      return '\\dfrac{' + num + '}{' + '(n + ' + dn + ') \\cdot ' + c + '^' + e + '}';
+    }
+
+    var Un, Un1;
+    if (kind === 'ab') { Un = uT('n', 'n', 0); Un1 = uT('{n+1}', '(n + 1)', 0); }
+    else { Un = uT('n', 'n', d); Un1 = uT('{n+1}', '(n + 1)', d + 1); }
+
+    var L = kind === 'ab' ? F.make(a, b) : F.make(1, c);
+    var rad = kind === 'ab' ? F.make(b, a) : F.make(c);
+    var lo = F.sub(F.make(x0), rad);
+    var hi = F.add(F.make(x0), rad);
+
+    var ask = [
+      { kind: 'frac', s: 'R', n: 'Радиус сходимости R', v: rad },
+      { kind: 'frac', s: '\\alpha', n: 'Левый конец интервала α', v: lo },
+      { kind: 'frac', s: '\\beta', n: 'Правый конец интервала β', v: hi }
+    ];
+
+    // RT для шага 2
+    var RT;
+    if (kind === 'ab') {
+      RT = F.tex(L);
+      if (s === 1) RT += ' \\cdot \\dfrac{n}{n + 1}';
+      if (s === 2) RT += ' \\cdot \\dfrac{n^2}{(n + 1)^2}';
+    } else {
+      RT = '\\dfrac{1}{' + c + '} \\cdot \\dfrac{n + ' + d + '}{n + ' + (d + 1) + '}';
+    }
+
+    var steps = [
+      {
+        h: 'Общий член',
+        lines: [
+          { t: 'При $x = x_0$ все члены ряда равны нулю и ряд сходится. Пусть $x \\ne x_0$. Применяем признак Даламбера к ряду из модулей. Выписываем общий член и следующий за ним:' },
+          { m: 'u_n = ' + Un },
+          { m: 'u_{n+1} = ' + Un1 }
+        ],
+        plan: [{ m: 'u_n = c_n (x - x_0)^n' }, { t: 'Выпишите общий член и следующий за ним, заменив $n$ на $n + 1$.' }],
+        why: 'Признак Даламбера сравнивает соседние члены ряда. Радикальный признак Коши дал бы тот же результат.'
+      },
+      {
+        h: 'Предел отношения',
+        lines: [
+          { m: '\\left|\\dfrac{u_{n+1}}{u_n}\\right| = ' + RT + ' \\cdot |' + xm + '|' },
+          { t: (kind === 'ab' && s === 0) ? 'Отношение не зависит от $n$, предел равен ему же:' : 'Дробь с $n$ стремится к 1, поэтому:' },
+          { m: '\\lim_{n \\to \\infty} \\left|\\dfrac{u_{n+1}}{u_n}\\right| = ' + F.tex(L) + '|' + xm + '|' }
+        ],
+        plan: [{ m: '\\lim_{n \\to \\infty} \\left|\\dfrac{u_{n+1}}{u_n}\\right| = L \\cdot |x - x_0|' }],
+        why: 'Степени с показателями $n + 1$ и $n$ при делении сокращаются, остаются только их основания. Множитель $|x - x_0|$ от $n$ не зависит, поэтому выходит за знак предела.',
+        watch: 'Под модулем множитель $(-1)^n$ исчезает, а от степеней $b^{n+1}$ и $b^n$ остаётся одно основание $b$.'
+      },
+      {
+        h: 'Радиус сходимости',
+        lines: [
+          { t: 'Ряд сходится абсолютно, если этот предел меньше 1:' },
+          { m: F.tex(L) + '|' + xm + '| < 1' },
+          { m: '|' + xm + '| < ' + F.tex(rad) },
+          { t: 'При $|' + xm + '| > ' + F.tex(rad) + '$ предел больше 1 и ряд расходится. Радиус сходимости $R = ' + F.tex(rad) + '$.' }
+        ],
+        plan: [{ m: 'L \\cdot |x - x_0| < 1 \\iff |x - x_0| < R = \\dfrac{1}{L}' }],
+        why: 'По признаку Даламбера ряд сходится, если предел отношения меньше 1, и расходится, если больше 1. Граница между этими случаями задаёт радиус.',
+        watch: 'Радиус равен числу, обратному $L$, а не самому $L$.'
+      },
+      {
+        h: 'Интервал сходимости',
+        lines: [
+          { m: '-' + F.tex(rad) + ' < ' + xm + ' < ' + F.tex(rad) },
+          { t: 'Прибавляем ко всем частям неравенства центр ряда:' },
+          { m: F.tex(x0) + ' - ' + F.tex(rad) + ' < x < ' + F.tex(x0) + ' + ' + F.tex(rad) },
+          { m: F.tex(lo) + ' < x < ' + F.tex(hi) },
+          { t: 'Интервал сходимости $(' + F.tex(lo) + '; ' + F.tex(hi) + ')$. В точках $x = ' + F.tex(lo) + '$ и $x = ' + F.tex(hi) + '$ признак Даламбера ответа не даёт, их проверяют отдельно подстановкой в ряд.' }
+        ],
+        plan: [{ m: '-R < x - x_0 < R \\iff x_0 - R < x < x_0 + R' }],
+        why: 'Неравенство $|x - x_0| < R$ означает, что точка $x$ отстоит от центра $x_0$ меньше чем на $R$.',
+        watch: 'Центр интервала $x_0$ это число, при котором скобка $(x - x_0)$ равна нулю. Следите за его знаком.'
+      }
+    ];
+
+    var QR = 'Ряд сходится, когда предел отношения меньше 1. Выразите из этого неравенства $|x - x_0|$: какое число получилось справа?';
+    var QC = 'Центр интервала это число, при котором скобка $(x - x_0)$ равна нулю. Какой знак у центра в вашем ответе?';
+    var QZ = 'Интервал строится вокруг центра ряда $x_0$, а не вокруг нуля. Вы прибавили центр к $\\pm R$?';
+    var QL = 'Концы интервала отстоят от центра на $R$. Проверьте, что вы взяли $R = \\dfrac{1}{L}$, а не $L$.';
+
+    var traps = [];
+    addTrap(traps, 0, L, QR, ask);
+    addTrap(traps, 1, F.sub(F.neg(F.make(x0)), rad), QC, ask);
+    addTrap(traps, 2, F.add(F.neg(F.make(x0)), rad), QC, ask);
+    addTrap(traps, 1, F.neg(rad), QZ, ask);
+    addTrap(traps, 2, rad, QZ, ask);
+    addTrap(traps, 1, F.sub(F.make(x0), L), QL, ask);
+    addTrap(traps, 2, F.add(F.make(x0), L), QL, ask);
+
+    var mids = [];
+    addMid(mids, 'предел отношения без множителя |x − x₀|', 'L', L, ask);
+    addMid(mids, 'центр интервала', 'x_0', F.make(x0), ask);
+
+    return {
+      text: 'Найдите радиус сходимости $R$ и интервал сходимости $(\\alpha; \\beta)$ степенного ряда. Сходимость в концах интервала здесь не исследуйте: это отдельная задача.',
+      given: ['\\sum_{n=1}^{\\infty} ' + Un],
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ===== Задача sumser, вид geom =====
+  function genGeom(R) {
+    var m, p, c, n0, i, ok = false, r, b1, om, S;
+
+    function calc() {
+      r = F.make(p, m);
+      b1 = n0 === 0 ? F.make(c) : F.mul(F.make(c), r);
+      om = F.sub(F.make(1), r);
+      S = F.div(b1, om);
+    }
+
+    for (i = 0; i < 200; i++) {
+      m = R.int(2, 9); p = R.pick(NZ8); c = R.pick(C5); n0 = R.pick([0, 1]);
+      if (Math.abs(p) >= m || gcd(Math.abs(p), m) !== 1) continue;
+      calc();
+      if (S.d <= 6 && Math.abs(S.n) <= 12 * S.d) { ok = true; break; }
+    }
+    if (!ok) {
+      m = 3; p = 2; c = 1; n0 = 1;
+      calc();
+    }
+
+    var parts = [];
+    if (c > 1) parts.push(String(c));
+    if (p === 1) { /* части степени нет */ }
+    else if (p === -1) parts.push('(-1)^n');
+    else if (p > 1) parts.push(String(p) + '^n');
+    else parts.push('(' + p + ')^n');
+    var numT = parts.length ? parts.join(' \\cdot ') : '1';
+    var aT = '\\dfrac{' + numT + '}{' + m + '^n}';
+    var cT = c === 1 ? '' : F.tex(c);
+    var cD = c === 1 ? '' : F.tex(c) + ' \\cdot ';
+    var qT = '\\left(' + F.tex(r) + '\\right)^n';
+
+    var ask = [{ kind: 'frac', s: 'S', n: 'Сумма ряда S', v: S }];
+
+    var steps = [
+      {
+        h: 'Знаменатель прогрессии',
+        lines: [
+          { t: 'Записываем общий член как число, умноженное на степень дроби:' },
+          { m: 'a_n = ' + aT + ' = ' + cT + qT },
+          { t: 'Это геометрическая прогрессия со знаменателем $q = ' + F.tex(r) + '$. Так как $|q| < 1$, ряд сходится.' }
+        ],
+        plan: [{ m: 'a_n = c \\cdot q^n' }, { t: 'Представьте общий член как число, умноженное на $q^n$.' }],
+        why: 'Ряд из членов геометрической прогрессии сходится при $|q| < 1$, и тогда его сумму даёт готовая формула.'
+      },
+      {
+        h: 'Первый член',
+        lines: [
+          { t: 'Суммирование начинается с $n = ' + n0 + '$, поэтому первый член ряда:' },
+          { m: 'b_1 = a_' + n0 + ' = ' + cD + '\\left(' + F.tex(r) + '\\right)^{' + n0 + '} = ' + F.tex(b1) }
+        ],
+        plan: [{ t: 'Подставьте в общий член наименьший номер $n$, указанный под знаком суммы.' }],
+        why: 'В формулу суммы входит первый член ряда, то есть член с наименьшим номером под знаком суммы.',
+        watch: 'При суммировании с $n = 0$ первый член равен числу перед степенью, а при $n = 1$ он содержит ещё и множитель $q$.'
+      },
+      {
+        h: 'Сумма прогрессии',
+        lines: [
+          { m: 'S = \\dfrac{b_1}{1 - q} = \\dfrac{' + F.tex(b1) + '}{1 - ' + F.texP(r) + '} = \\dfrac{' + F.tex(b1) + '}{' + F.tex(om) + '} = ' + F.tex(S) }
+        ],
+        plan: [{ m: 'S = \\dfrac{b_1}{1 - q}' }],
+        why: 'При $|q| < 1$ сумма геометрической прогрессии равна первому члену, делённому на $1 - q$.',
+        watch: 'Отрицательное $q$ подставляйте в скобках: тогда $1 - q$ превращается в сумму.'
+      }
+    ];
+
+    var traps = [];
+    addTrap(traps, 0, n0 === 1 ? F.div(F.make(c), om) : F.div(F.mul(F.make(c), r), om), QS, ask);
+    addTrap(traps, 0, F.div(b1, F.add(F.make(1), r)), 'Подставьте знаменатель прогрессии в $1 - q$ вместе с его знаком. Что получилось в знаменателе формулы?', ask);
+    if (c > 1) addTrap(traps, 0, F.div(S, F.make(c)), 'Учли ли вы числовой множитель в числителе общего члена?', ask);
+
+    var mids = [];
+    addMid(mids, 'знаменатель прогрессии', 'q', r, ask);
+    addMid(mids, 'первый член ряда', 'b_1', b1, ask);
+    addMid(mids, 'знаменатель формулы суммы', '1 - q', om, ask);
+
+    return {
+      text: 'Найдите сумму ряда.',
+      given: ['\\sum_{n=' + n0 + '}^{\\infty} ' + aT],
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ===== Задача sumser, вид two =====
+  function genTwo(R) {
+    var m, pr, sg, n0, i, ok = false, a, b, u, w, r1, r2, e1, e2, S1, S2, S;
+
+    function calc() {
+      u = sg === 1 ? a : b;
+      w = sg === 1 ? b : a;
+      r1 = F.make(u, m);
+      r2 = F.make(w, m);
+      e1 = n0 === 0 ? F.make(1) : r1;
+      e2 = n0 === 0 ? F.make(1) : r2;
+      S1 = F.div(e1, F.sub(F.make(1), r1));
+      S2 = F.div(e2, F.sub(F.make(1), r2));
+      S = sg === 1 ? F.add(S1, S2) : F.sub(S1, S2);
+    }
+
+    for (i = 0; i < 200; i++) {
+      m = R.int(3, 10); pr = R.some(D9, 2); sg = R.pick([1, -1]); n0 = R.pick([0, 1]);
+      a = Math.min(pr[0], pr[1]); b = Math.max(pr[0], pr[1]);
+      if (b >= m) continue;
+      calc();
+      if (S.d <= 6 && Math.abs(S.n) <= 12 * S.d) { ok = true; break; }
+    }
+    if (!ok) {
+      m = 6; a = 2; b = 3; sg = 1; n0 = 1;
+      calc();
+    }
+
+    function pw(t) { return t === 1 ? '1' : String(t) + '^n'; }
+    var num = sg === 1 ? pw(a) + ' + ' + pw(b) : pw(b) + ' - ' + pw(a);
+    var aT = '\\dfrac{' + num + '}{' + m + '^n}';
+    var op = sg === 1 ? ' + ' : ' - ';
+
+    var ask = [{ kind: 'frac', s: 'S', n: 'Сумма ряда S', v: S }];
+
+    var steps = [
+      {
+        h: 'Разбиваем на два ряда',
+        lines: [
+          { t: 'Делим числитель почленно на знаменатель и записываем каждую дробь как степень:' },
+          { m: 'a_n = ' + aT + ' = \\left(' + F.tex(r1) + '\\right)^n' + op + '\\left(' + F.tex(r2) + '\\right)^n' },
+          { t: 'Получились два геометрических ряда со знаменателями $q_1 = ' + F.tex(r1) + '$ и $q_2 = ' + F.tex(r2) + '$. Оба по модулю меньше 1, каждый ряд сходится, поэтому сумму можно искать по частям.' }
+        ],
+        plan: [{ m: '\\sum (a_n \\pm b_n) = \\sum a_n \\pm \\sum b_n' }, { t: 'Разделите числитель почленно на знаменатель и запишите каждую дробь как степень.' }],
+        why: 'Сумма двух сходящихся рядов равна сумме их сумм.'
+      },
+      {
+        h: 'Суммы двух рядов',
+        lines: [
+          { t: 'Первый член каждого ряда берём при $n = ' + n0 + '$:' },
+          { m: 'S_1 = \\dfrac{' + F.tex(e1) + '}{1 - ' + F.tex(r1) + '} = ' + F.tex(S1) },
+          { m: 'S_2 = \\dfrac{' + F.tex(e2) + '}{1 - ' + F.tex(r2) + '} = ' + F.tex(S2) }
+        ],
+        plan: [{ m: 'S_i = \\dfrac{b_i}{1 - q_i}' }, { t: 'Здесь $b_i$ это первый член $i$-го ряда.' }],
+        why: 'Каждый из двух рядов геометрический, поэтому его сумма находится по той же формуле $\\dfrac{b_1}{1 - q}$.',
+        watch: 'Первый член каждого ряда зависит от того, с какого $n$ начинается сумма.'
+      },
+      {
+        h: 'Сумма ряда',
+        lines: [
+          { m: 'S = S_1' + op + 'S_2 = ' + F.tex(S1) + op + F.tex(S2) + ' = ' + F.tex(S) }
+        ],
+        plan: [{ m: 'S = S_1 \\pm S_2' }]
+      }
+    ];
+
+    var traps = [];
+    function wrongSum(q) { return F.div(n0 === 1 ? F.make(1) : q, F.sub(F.make(1), q)); }
+    var alt = sg === 1 ? F.add(wrongSum(r1), wrongSum(r2)) : F.sub(wrongSum(r1), wrongSum(r2));
+    addTrap(traps, 0, alt, QS, ask);
+    if (sg === -1) addTrap(traps, 0, F.add(S1, S2), 'Какой знак стоит между двумя рядами после разбиения?', ask);
+
+    var mids = [];
+    addMid(mids, 'сумма первого ряда', 'S_1', S1, ask);
+    addMid(mids, 'сумма второго ряда', 'S_2', S2, ask);
+    addMid(mids, 'знаменатель первой прогрессии', 'q_1', r1, ask);
+    addMid(mids, 'знаменатель второй прогрессии', 'q_2', r2, ask);
+
+    return {
+      text: 'Найдите сумму ряда.',
+      given: ['\\sum_{n=' + n0 + '}^{\\infty} ' + aT],
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ===== Задача sumser, вид телескопический (d = 1 или 2) =====
+  function genTele(R, d) {
+    var k, a, ex, i, ok = false;
+
+    function teleSum() {
+      return d === 1 ? F.mul(F.make(k, d), F.make(1, a + 1))
+        : F.mul(F.make(k, d), F.add(F.make(1, a + 1), F.make(1, a + 2)));
+    }
+
+    for (i = 0; i < 200; i++) {
+      k = R.int(1, 12); a = R.int(0, 5); ex = R.pick([0, 1]);
+      var Sd = teleSum();
+      if (Sd.d <= 12 && Math.abs(Sd.n) <= 12 * Sd.d) { ok = true; break; }
+    }
+    if (!ok) { if (d === 1) { k = 2; a = 1; ex = 0; } else { k = 4; a = 0; ex = 0; } }
+
+    var kd = F.make(k, d);
+    var S = teleSum();
+
+    function nT(t) { return t === 0 ? 'n' : 'n + ' + t; }
+    function nP(t) { return t === 0 ? 'n' : '(' + nT(t) + ')'; }
+    function NT(t) { return t === 0 ? 'N' : (t > 0 ? 'N + ' + t : 'N - ' + Math.abs(t)); }
+
+    var Fac = a === 0 ? 'n(' + nT(d) + ')' : '(' + nT(a) + ')(' + nT(a + d) + ')';
+    var B = 2 * a + d;
+    var C = a * (a + d);
+    var Exp = 'n^2 + ' + (B === 1 ? 'n' : String(B) + 'n') + (C > 0 ? ' + ' + C : '');
+    var Dif = '\\dfrac{1}{' + nT(a) + '} - \\dfrac{1}{' + nT(a + d) + '}';
+
+    function wrap(inner) {
+      return F.eq(kd, F.make(1)) ? inner : F.tex(kd) + '\\left(' + inner + '\\right)';
+    }
+
+    var ask = [{ kind: 'frac', s: 'S', n: 'Сумма ряда S', v: S }];
+
+    // Шаг 1
+    var l1 = [];
+    if (ex === 1) {
+      l1.push({ t: 'Раскладываем знаменатель на множители:' });
+      l1.push({ m: Exp + ' = ' + Fac });
+    }
+    l1.push({ t: 'Находим разность двух простейших дробей:' });
+    l1.push({ m: Dif + ' = \\dfrac{' + nP(a + d) + ' - ' + nP(a) + '}{' + Fac + '} = \\dfrac{' + d + '}{' + Fac + '}' });
+    l1.push({ t: d === 1 ? 'В числителе получилась 1, поэтому:' : 'В числителе получилось 2, поэтому разность нужно разделить на 2:' });
+    l1.push({ m: '\\dfrac{1}{' + Fac + '} = ' + (d === 1 ? Dif : '\\dfrac{1}{2}\\left(' + Dif + '\\right)') });
+    l1.push({ t: 'Общий член ряда:' });
+    l1.push({ m: 'a_n = ' + wrap(Dif) });
+
+    // Шаг 2
+    var l2 = [
+      { t: 'Выписываем частичную сумму $S_N$, то есть сумму первых $N$ членов (номер $N$ большой):' }
+    ];
+    if (d === 1) {
+      l2.push({ m: 'S_N = ' + wrap(fr(a + 1) + ' - ' + fr(a + 2) + ' + ' + fr(a + 2) + ' - ' + fr(a + 3) + ' + \\ldots + \\dfrac{1}{' + NT(a) + '} - \\dfrac{1}{' + NT(a + 1) + '}') });
+    } else {
+      // в одну строку не влезает в экран телефона: переносим внутри формулы после многоточия
+      var hd = fr(a + 1) + ' - ' + fr(a + 3) + ' + ' + fr(a + 2) + ' - ' + fr(a + 4) + ' + ' + fr(a + 3) + ' - ' + fr(a + 5);
+      var tl = '\\dfrac{1}{' + NT(a - 1) + '} - \\dfrac{1}{' + NT(a + 1) + '} + \\dfrac{1}{' + NT(a) + '} - \\dfrac{1}{' + NT(a + 2) + '}';
+      l2.push({ m: F.eq(kd, F.make(1))
+        ? '\\begin{aligned} S_N &= ' + hd + ' + \\ldots \\\\ &\\qquad + ' + tl + ' \\end{aligned}'
+        : '\\begin{aligned} S_N &= ' + F.tex(kd) + '\\left(' + hd + ' + \\ldots\\right. \\\\ &\\qquad \\left. {} + ' + tl + '\\right) \\end{aligned}' });
+    }
+    l2.push({ t: 'Дроби с одинаковыми знаменателями и разными знаками сокращаются. Остаются:' });
+    if (d === 1) {
+      l2.push({ m: 'S_N = ' + wrap(fr(a + 1) + ' - \\dfrac{1}{' + NT(a + 1) + '}') });
+    } else {
+      l2.push({ m: 'S_N = ' + wrap(fr(a + 1) + ' + ' + fr(a + 2) + ' - \\dfrac{1}{' + NT(a + 1) + '} - \\dfrac{1}{' + NT(a + 2) + '}') });
+    }
+
+    // Шаг 3
+    var fin = d === 1 ? fr(a + 1) : fr(a + 1) + ' + ' + fr(a + 2);
+    var Z;
+    if (F.eq(kd, F.make(1))) Z = d === 1 ? '' : fin + ' = ';
+    else Z = d === 1 ? F.tex(kd) + ' \\cdot ' + fin + ' = ' : F.tex(kd) + ' \\cdot \\left(' + fin + '\\right) = ';
+
+    var steps = [
+      {
+        h: 'Разложение на простейшие',
+        lines: l1,
+        plan: [{ m: '\\dfrac{1}{(n + a)(n + a + d)} = \\dfrac{1}{d}\\left(\\dfrac{1}{n + a} - \\dfrac{1}{n + a + d}\\right)' }],
+        why: 'После разложения отрицательная дробь каждого члена сокращается с положительной дробью члена, который стоит на $d$ номеров дальше.',
+        watch: 'Разность двух простейших дробей даёт в числителе $d$, поэтому перед скобкой стоит множитель $\\dfrac{1}{d}$.'
+      },
+      {
+        h: 'Частичная сумма',
+        lines: l2,
+        plan: [{ m: 'S_N = a_1 + a_2 + \\ldots + a_N' }, { t: 'Выпишите несколько первых и последних слагаемых и сократите дроби с одинаковыми знаменателями.' }],
+        why: 'Почти все дроби в частичной сумме взаимно уничтожаются, поэтому $S_N$ удаётся записать коротко. Такой ряд называют телескопическим.',
+        watch: 'При $d = 2$ сокращаются дроби через одну, поэтому остаются по две дроби в начале и в конце.'
+      },
+      {
+        h: 'Предел частичных сумм',
+        lines: [
+          { t: 'При $N \\to \\infty$ дроби с $N$ стремятся к нулю:' },
+          { m: 'S = \\lim_{N \\to \\infty} S_N = ' + Z + F.tex(S) }
+        ],
+        plan: [{ m: 'S = \\lim_{N \\to \\infty} S_N' }],
+        why: 'Сумма ряда по определению равна пределу его частичных сумм.'
+      }
+    ];
+
+    var traps = [];
+    if (d === 2) {
+      addTrap(traps, 0, F.mul(F.make(k), F.add(F.make(1, a + 1), F.make(1, a + 2))),
+        'Приведите разность двух простейших дробей к общему знаменателю. Какое число получается в числителе и учли ли вы его?', ask);
+      addTrap(traps, 0, F.mul(kd, F.make(1, a + 1)),
+        'Выпишите первые три слагаемых частичной суммы. Сколько дробей в начале суммы не сокращается?', ask);
+    }
+    if (a >= 1) {
+      addTrap(traps, 0, d === 1 ? F.mul(kd, F.make(1, a)) : F.mul(kd, F.add(F.make(1, a), F.make(1, a + 1))),
+        'С какого номера $n$ начинается ряд? Подставьте этот номер в первую дробь разности.', ask);
+    }
+    if (k > 1) {
+      addTrap(traps, 0, F.div(S, F.make(k)), 'Учли ли вы числитель общего члена? Его выносят за знак суммы.', ask);
+    }
+
+    var mids = [];
+    if (d === 2) addMid(mids, 'множитель перед скобкой', '\\dfrac{k}{d}', kd, ask);
+    addMid(mids, 'первая дробь, которая не сокращается', '\\dfrac{1}{a + 1}', F.make(1, a + 1), ask);
+    if (d === 2) {
+      addMid(mids, 'вторая дробь, которая не сокращается', '\\dfrac{1}{a + 2}', F.make(1, a + 2), ask);
+      addMid(mids, 'сумма оставшихся дробей в скобке', '\\dfrac{1}{a + 1} + \\dfrac{1}{a + 2}',
+        F.add(F.make(1, a + 1), F.make(1, a + 2)), ask);
+    }
+
+    return {
+      text: 'Найдите сумму ряда, разложив общий член на простейшие дроби.',
+      given: ['\\sum_{n=1}^{\\infty} \\dfrac{' + k + '}{' + (ex === 1 ? Exp : Fac) + '}'],
+      ask: ask,
+      steps: steps,
+      traps: traps,
+      mids: mids
+    };
+  }
+
+  // ===== Задача sumser =====
+  function genSumser(R) {
+    var kind = R.pick(['geom', 'two', 'tele1', 'tele2']);
+    if (kind === 'geom') return genGeom(R);
+    if (kind === 'two') return genTwo(R);
+    if (kind === 'tele1') return genTele(R, 1);
+    return genTele(R, 2);
+  }
+
+  return {
+    tasks: {
+      radius: { title: 'Степенной ряд', sub: 'радиус и интервал сходимости', group: 'Ряды', gen: genRadius },
+      sumser: { title: 'Сумма ряда', sub: 'геометрический и телескопический', group: 'Ряды', gen: genSumser }
+    },
+    version: 1
+  };
+});
+
+;
+(function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt5.js', './mt6.js', './mt7.js', './mt8.js', './mt10.js', './mt12.js', './mt13.js', './mt14.js', './mt15.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
+    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt5.js', './mt6.js', './mt7.js', './mt8.js', './mt10.js', './mt12.js', './mt13.js', './mt14.js', './mt15.js', './mt16.js', './mt17.js', './mt18.js', './mt19.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
     module.exports = factory(require('./mfrac.js'), mods);
-  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT5, root.VuzMT6, root.VuzMT7, root.VuzMT8, root.VuzMT10, root.VuzMT12, root.VuzMT13, root.VuzMT14, root.VuzMT15]);
+  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT5, root.VuzMT6, root.VuzMT7, root.VuzMT8, root.VuzMT10, root.VuzMT12, root.VuzMT13, root.VuzMT14, root.VuzMT15, root.VuzMT16, root.VuzMT17, root.VuzMT18, root.VuzMT19]);
 })(typeof self !== 'undefined' ? self : this, function (F, mods) {
   'use strict';
 
@@ -10549,7 +12881,7 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
     const n = window.VuzMTrain ? window.VuzMTrain.tasks.length : 0, n10 = n % 10, n100 = n % 100;
     const word = n10 === 1 && n100 !== 11 ? 'тип задач' : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'типа задач' : 'типов задач';
     let h = subjTabs(true) + '<div class="hero"><div class="kicker">Сам решил.exe</div><h1>Высшая математика</h1>' + mascot('idle')
-      + '<p>Задачи первого курса: матрицы и системы, векторы, прямые, плоскости, кривые, пределы, производные и интегралы. Введите ответ, приложение проверит его и подскажет, на каком шаге ошибка.</p>'
+      + '<p>Задачи первого и второго курса: матрицы и системы, векторы, прямые, плоскости, кривые, пределы, производные, интегралы, дифференциальные уравнения и ряды. Введите ответ, приложение проверит его и подскажет, на каком шаге ошибка.</p>'
       + '<div class="chips"><span class="chip">' + n + ' ' + word + '</span><span class="chip">решение по шагам</span><span class="chip">подсказки</span></div></div>';
     const total = MUI.solved();
     if (total) h += '<div class="stats home">В тренировке решено задач: <b>' + total + '</b></div>';
@@ -10832,7 +13164,8 @@ body { font-family: "Onest", -apple-system, "Segoe UI", Roboto, Arial, sans-seri
         }
         return el.scrollWidth <= el.clientWidth + 1;
       };
-      if (el.dataset.wrapped) { shrink(0.7); return; }
+      // при новой подгонке (шрифт догрузился, экран стал шире) сначала пробуем снова уместить формулу в одну строку
+      if (el.dataset.wrapped) { el.innerHTML = tex(src, true); delete el.dataset.wrapped; }
       if (shrink(0.88)) return;
       el.innerHTML = tex(wrapTex(src), true);
       el.dataset.wrapped = '1';
