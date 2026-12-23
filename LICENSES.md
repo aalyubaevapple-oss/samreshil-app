@@ -7,7 +7,7 @@
 
 Copyright (c) 2013-2020 Khan Academy and other contributors
 - **Шрифты KaTeX**, лицензия MIT (в составе KaTeX).
-- **Unbounded** (шрифт заголовков), SIL Open Font License 1.1: https://github.com/googlefonts/unbounded
-- **Onest** (основной шрифт), SIL Open Font License 1.1: https://github.com/simpals/onest
+- **Unbounded** (шрифт заголовков), SIL Open Font License 1.1: https://fonts.google.com/specimen/Unbounded/license
+- **Onest** (основной шрифт), SIL Open Font License 1.1: https://fonts.google.com/specimen/Onest/license
 
 Это только собранная страница тренажёра «Сам решил.exe». Исходники хранятся отдельно.
