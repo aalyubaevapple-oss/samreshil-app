@@ -25156,10 +25156,6062 @@ var PVCYCLE = {
 
 ;
 (function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT28 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "mateq",
+    "module": "mt28",
+    "title": "Матричное уравнение",
+    "sub": "A·X = B и X·A = B через обратную матрицу",
+    "group": "Линейная алгебра"
+  };
+
+  var KINDS = [
+    "ax",
+    "xa"
+  ];
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "ax": {
+      "ok": true,
+      "A": [
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": 1,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 4,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ]
+      ],
+      "B": [
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": 4,
+            "d": 1
+          }
+        ]
+      ]
+    },
+    "xa": {
+      "ok": true,
+      "A": [
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": 1,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 4,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ]
+      ],
+      "B": [
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": 4,
+            "d": 1
+          }
+        ]
+      ]
+    }
+  };
+
+  var ASK = [
+    {
+      "key": "det",
+      "kind": "frac",
+      "s": "\\det A",
+      "n": "Определитель матрицы A"
+    },
+    {
+      "key": "X",
+      "kind": "matrix",
+      "s": "X",
+      "n": "Матрица X"
+    }
+  ];
+
+  var MIDS = [];
+
+  var TRAPS = [
+    {
+      "key": "detsum",
+      "ask": "det",
+      "q": "В определителе второго порядка произведения диагоналей складываются или вычитаются?"
+    },
+    {
+      "key": "detneg",
+      "ask": "det",
+      "q": "Какое произведение вычитается: главной диагонали или побочной?"
+    },
+    {
+      "key": "order",
+      "ask": "X",
+      "q": "С какой стороны от $X$ стоит матрица $A$? Умножать на $A^{-1}$ нужно с той же стороны, произведение матриц от порядка зависит."
+    },
+    {
+      "key": "nodiv",
+      "ask": "X",
+      "q": "Проверьте, равно ли $A \\cdot A^{-1}$ единичной матрице. Всё ли сделано с присоединённой матрицей?"
+    },
+    {
+      "key": "cof",
+      "ask": "X",
+      "q": "Куда записывается алгебраическое дополнение $A_{12}$: в первую строку или в первый столбец присоединённой матрицы?"
+    },
+    {
+      "key": "swap",
+      "ask": "X",
+      "q": "Что происходит с элементами побочной диагонали, когда пишут обратную матрицу 2×2?"
+    },
+    {
+      "key": "neg",
+      "ask": "X",
+      "q": "Проверьте знак: на какое число вы делили, на $\\det A$ или на $-\\det A$?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "dline"
+    },
+    {
+      "key": "iline"
+    },
+    {
+      "key": "sline"
+    },
+    {
+      "key": "cline"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": {
+      "ax": "Решите матричное уравнение $A \\cdot X = B$. Введите определитель матрицы $A$ и матрицу $X$. Элементы матрицы запишите целыми числами или обыкновенными дробями.",
+      "xa": "Решите матричное уравнение $X \\cdot A = B$. Введите определитель матрицы $A$ и матрицу $X$. Элементы матрицы запишите целыми числами или обыкновенными дробями."
+    },
+    "given": [
+      "A = {@A}",
+      "B = {@B}"
+    ],
+    "steps": [
+      {
+        "h": "Как выразить X",
+        "lines": [
+          "Матрица $A$ стоит слева от $X$. Умножим обе части уравнения на $A^{-1}$ слева:",
+          "$$A^{-1} \\cdot A \\cdot X = A^{-1} \\cdot B$$",
+          "Так как $A^{-1} \\cdot A = E$ (единичная матрица) и $E \\cdot X = X$, в левой части остаётся $X$:",
+          "$$X = A^{-1} \\cdot B$$"
+        ],
+        "plan": [
+          "$$A \\cdot X = B, \\quad X = A^{-1} \\cdot B$$"
+        ],
+        "why": "Произведение матриц зависит от порядка, поэтому $A^{-1}$ ставят с той же стороны, где стоит $A$.",
+        "watch": "При $A \\cdot X = B$ ответ $A^{-1} \\cdot B$, а не $B \\cdot A^{-1}$: это разные матрицы.",
+        "kinds": [
+          "ax"
+        ]
+      },
+      {
+        "h": "Как выразить X",
+        "lines": [
+          "Матрица $A$ стоит справа от $X$. Умножим обе части уравнения на $A^{-1}$ справа:",
+          "$$X \\cdot A \\cdot A^{-1} = B \\cdot A^{-1}$$",
+          "Так как $A \\cdot A^{-1} = E$ (единичная матрица) и $X \\cdot E = X$, в левой части остаётся $X$:",
+          "$$X = B \\cdot A^{-1}$$"
+        ],
+        "plan": [
+          "$$X \\cdot A = B, \\quad X = B \\cdot A^{-1}$$"
+        ],
+        "why": "Произведение матриц зависит от порядка, поэтому $A^{-1}$ ставят с той же стороны, где стоит $A$.",
+        "watch": "При $X \\cdot A = B$ ответ $B \\cdot A^{-1}$, а не $A^{-1} \\cdot B$: это разные матрицы.",
+        "kinds": [
+          "xa"
+        ]
+      },
+      {
+        "h": "Определитель",
+        "lines": [
+          "$${=dline}$$",
+          "Определитель не равен нулю, значит обратная матрица существует и решение единственное."
+        ],
+        "plan": [
+          "$$\\det A = a_{11} a_{22} - a_{12} a_{21}$$"
+        ],
+        "why": "Обратная матрица существует тогда и только тогда, когда определитель отличен от нуля.",
+        "watch": "Произведения диагоналей вычитаются, а не складываются."
+      },
+      {
+        "h": "Обратная матрица",
+        "lines": [
+          "Элементы главной диагонали меняем местами, у двух других меняем знак и делим всё на определитель:",
+          "$${=iline}$$"
+        ],
+        "plan": [
+          "$$A^{-1} = \\dfrac{1}{\\det A} \\cdot \\begin{pmatrix} a_{22} & -a_{12} \\\\ -a_{21} & a_{11} \\end{pmatrix}$$"
+        ],
+        "why": "Для матрицы второго порядка присоединённая матрица пишется сразу, без отдельных дополнений.",
+        "watch": "Делить на определитель нужно все элементы присоединённой матрицы."
+      },
+      {
+        "h": "Решение",
+        "lines": [
+          {
+            "s": "Множитель $\\dfrac{1}{\\det A}$ удобно вынести и умножить на него в конце:",
+            "when": "_det_big"
+          },
+          {
+            "s": "Подставим $A^{-1}$ и перемножим матрицы:",
+            "when": "_det_one"
+          },
+          "$${=sline}$$"
+        ],
+        "plan": [
+          "Перемножьте матрицы в найденном порядке, затем разделите каждый элемент на $\\det A$."
+        ],
+        "why": "Число можно выносить за знак произведения матриц.",
+        "watch": "Элемент произведения это строка первого множителя на столбец второго."
+      },
+      {
+        "h": "Проверка",
+        "lines": [
+          "Подставим найденную $X$ в уравнение:",
+          "$${=cline}$$",
+          "Получилась матрица $B$, значит решение верное."
+        ],
+        "plan": [
+          "Подставьте $X$ в исходное уравнение в том же порядке множителей."
+        ],
+        "why": "Подстановка ловит и ошибку в обратной матрице, и перепутанный порядок множителей.",
+        "watch": "Умножайте в том же порядке, что в условии."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var DPICK = [-3, -2, -1, 1, 2, 3, -3, -2, 2, 3];
+
+function _nz(R, a, b) {
+  for (var i = 0; i < 10; i++) {
+    var v = R.int(a, b);
+    if (v !== 0) {
+      return v;
+    }
+  }
+  return 1;
+}
+
+function _m(rows) {
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = [];
+    for (var j = 0; j < rows[i].length; j++) {
+      row.push(F.make(rows[i][j]));
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function _det(A) {
+  return F.sub(F.mul(A[0][0], A[1][1]), F.mul(A[0][1], A[1][0]));
+}
+
+function _adj(A) {
+  return [[A[1][1], F.neg(A[0][1])], [F.neg(A[1][0]), A[0][0]]];
+}
+
+function _cof(A) {
+  return [[A[1][1], F.neg(A[1][0])], [F.neg(A[0][1]), A[0][0]]];
+}
+
+function _swap(A) {
+  return [[A[1][1], A[0][1]], [A[1][0], A[0][0]]];
+}
+
+function _solve(d, M) {
+  if (d.kind === 'ax') {
+    return F.mmul(M, d.B);
+  }
+  return F.mmul(d.B, M);
+}
+
+function _inv(d) {
+  return F.mscale(_adj(d.A), F.div(F.make(1), _det(d.A)));
+}
+
+function _x(d) {
+  return _solve(d, _inv(d));
+}
+
+function rawGen(R, kind) {
+  var dt = R.pick(DPICK);
+  var a = _nz(R, -4, 5);
+  var b = _nz(R, -4, 5);
+  var c = _nz(R, -4, 5);
+  var num = dt + b * c;
+  var B = _m([[R.int(-5, 6), R.int(-5, 6)], [R.int(-5, 6), R.int(-5, 6)]]);
+  if (num % a !== 0) {
+    return { ok: false, A: _m([[1, 0], [0, 1]]), B: B };
+  }
+  var dd = Math.floor(num / a);
+  if (dd === 0 || Math.abs(dd) > 6) {
+    return { ok: false, A: _m([[1, 0], [0, 1]]), B: B };
+  }
+  return { ok: true, A: _m([[a, b], [c, dd]]), B: B };
+}
+
+function _not_sym(d) {
+  return !F.eq(d.A[0][1], d.A[1][0]);
+}
+
+function _x_ok(d) {
+  var X = _x(d);
+  var fr = 0;
+  var zeros = 0;
+  for (var i = 0; i < X.length; i++) {
+    for (var j = 0; j < X[i].length; j++) {
+      var v = X[i][j];
+      if (!F.is_int(v)) {
+        fr += 1;
+      }
+      if (F.is_zero(v)) {
+        zeros += 1;
+      }
+      if (Math.abs(v.n) > 20) {
+        return false;
+      }
+    }
+  }
+  return fr <= 2 && zeros <= 1;
+}
+
+function _b_ok(d) {
+  var z = 0;
+  for (var i = 0; i < d.B.length; i++) {
+    for (var j = 0; j < d.B[i].length; j++) {
+      if (F.is_zero(d.B[i][j])) {
+        z += 1;
+      }
+    }
+  }
+  return z <= 1 && !F.is_zero(_det(d.B));
+}
+
+function _traps_ok(d) {
+  var X = _x(d);
+  var got = [X, d.B];
+  var tt = _trap_x(d);
+  if (Math.abs(_det(d.A).n) === 1) {
+    tt = [tt[0], tt[2], tt[3], tt[4]];
+  }
+  for (var i = 0; i < tt.length; i++) {
+    for (var j = 0; j < got.length; j++) {
+      if (F.meq(tt[i], got[j])) {
+        return false;
+      }
+    }
+    got.push(tt[i]);
+  }
+  return true;
+}
+
+function _trap_x(d) {
+  var dt = _det(d.A);
+  var k = F.div(F.make(1), dt);
+  var other = (d.kind === 'ax') ? F.mmul(d.B, _inv(d)) : F.mmul(_inv(d), d.B);
+  return [
+    other,
+    _solve(d, _adj(d.A)),
+    _solve(d, F.mscale(_cof(d.A), k)),
+    _solve(d, F.mscale(_swap(d.A), k)),
+    F.mscale(_x(d), F.make(-1))
+  ];
+}
+
+var FITS = [
+  function (d) { return d.ok; },
+  _not_sym,
+  _b_ok,
+  _x_ok,
+  _traps_ok
+];
+
+function calc(d) {
+  return { det: _det(d.A), X: _x(d) };
+}
+
+var CALC = {};
+
+function _t_other(d) {
+  return _trap_x(d)[0];
+}
+
+function _t_nodiv(d) {
+  if (_det(d.A).n === 1) {
+    return null;
+  }
+  return _trap_x(d)[1];
+}
+
+function _t_cof(d) {
+  return _trap_x(d)[2];
+}
+
+function _t_swap(d) {
+  return _trap_x(d)[3];
+}
+
+function _t_neg(d) {
+  return _trap_x(d)[4];
+}
+
+function _t_detsum(d) {
+  var A = d.A;
+  return F.add(F.mul(A[0][0], A[1][1]), F.mul(A[0][1], A[1][0]));
+}
+
+var TF = {
+  detsum: _t_detsum,
+  detneg: function (d) { return F.neg(_det(d.A)); },
+  order: _t_other,
+  nodiv: _t_nodiv,
+  cof: _t_cof,
+  swap: _t_swap,
+  neg: _t_neg
+};
+
+function _kf(dt) {
+  var n = dt.n;
+  if (n === 1) {
+    return '';
+  }
+  if (n === -1) {
+    return '-';
+  }
+  var s = '\\dfrac{1}{' + String(Math.abs(n)) + '} \\cdot ';
+  return (n < 0) ? ('-' + s) : s;
+}
+
+function _det_line(d) {
+  var A = d.A;
+  return ('\\det A = ' + F.prod_tex([A[0][0], A[1][1]]) + ' - ' + F.prod_tex([A[0][1], A[1][0]])
+          + ' = ' + F.tex(_det(A)));
+}
+
+function _inv_line(d) {
+  var dt = _det(d.A);
+  var s = 'A^{-1} = ' + _kf(dt) + F.mtex(_adj(d.A));
+  if (dt.n !== 1) {
+    s += ' = ' + F.mtex(_inv(d));
+  }
+  return s;
+}
+
+function _sol_line(d) {
+  var dt = _det(d.A);
+  var adj = _adj(d.A);
+  var s;
+  var prod;
+  if (d.kind === 'ax') {
+    s = 'X = A^{-1} \\cdot B = ' + _kf(dt) + F.mtex(adj) + ' \\cdot ' + F.mtex(d.B);
+    prod = F.mmul(adj, d.B);
+  } else {
+    s = 'X = B \\cdot A^{-1} = ' + _kf(dt) + F.mtex(d.B) + ' \\cdot ' + F.mtex(adj);
+    prod = F.mmul(d.B, adj);
+  }
+  if (dt.n !== 1) {
+    s += ' = ' + _kf(dt) + F.mtex(prod);
+  }
+  return s + ' = ' + F.mtex(_x(d));
+}
+
+function _chk_line(d) {
+  var X = _x(d);
+  if (d.kind === 'ax') {
+    return 'A \\cdot X = ' + F.mtex(d.A) + ' \\cdot ' + F.mtex(X) + ' = ' + F.mtex(F.mmul(d.A, X));
+  }
+  return 'X \\cdot A = ' + F.mtex(X) + ' \\cdot ' + F.mtex(d.A) + ' = ' + F.mtex(F.mmul(X, d.A));
+}
+
+function _det_one(d) {
+  return Math.abs(_det(d.A).n) === 1;
+}
+
+function _det_big(d) {
+  return !_det_one(d);
+}
+
+var VAL = {
+  dline: _det_line,
+  iline: _inv_line,
+  sline: _sol_line,
+  cline: _chk_line
+};
+  // ---- конец формул ----
+
+  var WHENF = {_det_big: _det_big, _det_one: _det_one};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT29 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "transp",
+    "module": "mt29",
+    "title": "Выражение с транспонированием",
+    "sub": "транспонирование, произведение, след",
+    "group": "Линейная алгебра"
+  };
+
+  var KINDS = [
+    "abt",
+    "atb",
+    "aat"
+  ];
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "abt": {
+      "k": 2,
+      "n": 2,
+      "A": [
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": -1,
+            "d": 1
+          }
+        ]
+      ],
+      "B": [
+        [
+          {
+            "n": 2,
+            "d": 1
+          },
+          {
+            "n": 0,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 4,
+            "d": 1
+          }
+        ]
+      ]
+    },
+    "atb": {
+      "k": 3,
+      "n": 2,
+      "A": [
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": -1,
+            "d": 1
+          }
+        ]
+      ],
+      "B": [
+        [
+          {
+            "n": 2,
+            "d": 1
+          },
+          {
+            "n": 1,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": -1,
+            "d": 1
+          },
+          {
+            "n": 4,
+            "d": 1
+          }
+        ]
+      ]
+    },
+    "aat": {
+      "k": 2,
+      "n": 2,
+      "A": [
+        [
+          {
+            "n": 1,
+            "d": 1
+          },
+          {
+            "n": 2,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": 3,
+            "d": 1
+          },
+          {
+            "n": -1,
+            "d": 1
+          }
+        ]
+      ],
+      "B": [
+        [
+          {
+            "n": 2,
+            "d": 1
+          },
+          {
+            "n": 1,
+            "d": 1
+          }
+        ],
+        [
+          {
+            "n": -1,
+            "d": 1
+          },
+          {
+            "n": 4,
+            "d": 1
+          }
+        ]
+      ]
+    }
+  };
+
+  var ASK = [
+    {
+      "key": "C",
+      "kind": "matrix",
+      "s": "C",
+      "n": "Матрица C"
+    },
+    {
+      "key": "tr",
+      "kind": "frac",
+      "s": "\\operatorname{tr} C",
+      "n": "След матрицы C"
+    }
+  ];
+
+  var MIDS = [];
+
+  var TRAPS = [
+    {
+      "key": "abt",
+      "ask": "C",
+      "q": "При транспонировании произведения множители меняются местами. Чему равно $(A \\cdot B)^{T}$ через $A^{T}$ и $B^{T}$?",
+      "kinds": [
+        "abt"
+      ]
+    },
+    {
+      "key": "nott",
+      "ask": "C",
+      "q": "Выражение транспонировано целиком. Транспонировали ли вы результат?",
+      "kinds": [
+        "abt"
+      ]
+    },
+    {
+      "key": "allk",
+      "ask": "C",
+      "q": "Матрица ${@k} E$ отлична от нуля только на главной диагонали. Из каких клеток нужно вычитать ${@k}$?",
+      "kinds": [
+        "atb"
+      ]
+    },
+    {
+      "key": "atb",
+      "ask": "C",
+      "q": "В выражении стоит $A^{T}$, а не $A$. Транспонировали ли вы матрицу $A$ перед умножением?",
+      "kinds": [
+        "atb"
+      ]
+    },
+    {
+      "key": "signk",
+      "ask": "C",
+      "q": "Проверьте знак перед ${@k} E$: число ${@k}$ прибавляется или вычитается?",
+      "kinds": [
+        "atb"
+      ]
+    },
+    {
+      "key": "ata",
+      "ask": "C",
+      "q": "В каком порядке стоят множители: $A \\cdot A^{T}$ или $A^{T} \\cdot A$? Это разные матрицы.",
+      "when": "_is_aat_sq"
+    },
+    {
+      "key": "aa",
+      "ask": "C",
+      "q": "Второй множитель $A^{T}$, а не $A$. Транспонировали ли вы его?",
+      "when": "_is_aat_sq"
+    },
+    {
+      "key": "kb",
+      "ask": "C",
+      "q": "Матрица $B$ умножается на ${@k}$. Умножили ли вы каждую клетку $B$?",
+      "kinds": [
+        "aat"
+      ]
+    },
+    {
+      "key": "anti",
+      "ask": "tr",
+      "q": "След это сумма элементов главной диагонали. Какую диагональ вы сложили?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "At"
+    },
+    {
+      "key": "main"
+    },
+    {
+      "key": "sline"
+    },
+    {
+      "key": "tline"
+    },
+    {
+      "key": "sz"
+    },
+    {
+      "key": "szt"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": {
+      "abt": "Найдите матрицу $C = (A \\cdot B)^{T}$ и её след $\\operatorname{tr} C$.",
+      "atb": "Найдите матрицу $C = A^{T} \\cdot B - {@k} E$ и её след $\\operatorname{tr} C$. Здесь $E$ единичная матрица.",
+      "aat": "Найдите матрицу $C = A \\cdot A^{T} - {@k} B$ и её след $\\operatorname{tr} C$."
+    },
+    "given": [
+      "A = {@A}",
+      "B = {@B}"
+    ],
+    "steps": [
+      {
+        "h": "Транспонированная матрица",
+        "lines": [
+          "Строки матрицы $A$ записываем столбцами:",
+          "$$A^{T} = {=At}$$"
+        ],
+        "plan": [
+          "$$(A^{T})_{ij} = a_{ji}$$"
+        ],
+        "why": "При транспонировании первая строка становится первым столбцом, вторая вторым.",
+        "watch": "Элемент $a_{ij}$ переходит на место $(j, i)$, элементы с одинаковыми номерами строки и столбца остаются на месте.",
+        "kinds": [
+          "atb",
+          "aat"
+        ]
+      },
+      {
+        "h": "Произведение",
+        "lines": [
+          {
+            "each": "main"
+          }
+        ],
+        "plan": [
+          {
+            "s": "$$(A \\cdot B)_{ij} = a_{i1} b_{1j} + a_{i2} b_{2j}$$",
+            "kinds": [
+              "abt"
+            ]
+          },
+          {
+            "s": "$$(A^{T} \\cdot B)_{ij} = a_{1i} b_{1j} + a_{2i} b_{2j}$$",
+            "kinds": [
+              "atb"
+            ]
+          }
+        ],
+        "why": "Элемент на месте $(i, j)$ это строка $i$ первого множителя на столбец $j$ второго.",
+        "watch": "Порядок множителей тот же, что в выражении.",
+        "kinds": [
+          "abt",
+          "atb"
+        ]
+      },
+      {
+        "h": "Произведение",
+        "lines": [
+          "Матрица $A$ имеет размер {=sz}, матрица $A^{T}$ имеет размер {=szt}, поэтому $A \\cdot A^{T}$ квадратная порядка 2.",
+          {
+            "each": "main"
+          }
+        ],
+        "plan": [
+          {
+            "s": "$$(A \\cdot A^{T})_{ij} = a_{i1} a_{j1} + a_{i2} a_{j2}$$",
+            "when": "_sq"
+          },
+          {
+            "s": "$$(A \\cdot A^{T})_{ij} = a_{i1} a_{j1} + a_{i2} a_{j2} + a_{i3} a_{j3}$$",
+            "when": "_wide"
+          }
+        ],
+        "why": "Элемент $(i, j)$ матрицы $A \\cdot A^{T}$ это строка $i$ матрицы $A$ на строку $j$ той же матрицы.",
+        "watch": "Матрица $A \\cdot A^{T}$ всегда симметрична: это удобная проверка.",
+        "kinds": [
+          "aat"
+        ]
+      },
+      {
+        "h": "Транспонирование результата",
+        "lines": [
+          "Транспонируем найденное произведение:",
+          "$${=sline}$$"
+        ],
+        "plan": [
+          "$$C = (A \\cdot B)^{T}, \\quad c_{ij} = (A \\cdot B)_{ji}$$"
+        ],
+        "why": "Можно сначала перемножить, потом транспонировать; результат тот же, что у $B^{T} \\cdot A^{T}$.",
+        "watch": "$(A \\cdot B)^{T}$ не равно $A^{T} \\cdot B^{T}$: множители меняются местами.",
+        "kinds": [
+          "abt"
+        ]
+      },
+      {
+        "h": "Вычитание",
+        "lines": [
+          "Матрица ${@k} E$ отлична от нуля только на главной диагонали:",
+          "$${=sline}$$"
+        ],
+        "plan": [
+          "$$k E = \\begin{pmatrix} k & 0 \\\\ 0 & k \\end{pmatrix}$$"
+        ],
+        "why": "Вычитание $k E$ меняет только элементы главной диагонали.",
+        "watch": "Из элементов вне диагонали ничего не вычитается.",
+        "kinds": [
+          "atb"
+        ]
+      },
+      {
+        "h": "Вычитание",
+        "lines": [
+          "Каждую клетку $B$ умножаем на ${@k}$ и вычитаем поклеточно:",
+          "$${=sline}$$"
+        ],
+        "plan": [
+          "$$C = A \\cdot A^{T} - k B, \\quad c_{ij} = (A A^{T})_{ij} - k b_{ij}$$"
+        ],
+        "why": "Матрицы одного размера вычитаются поклеточно.",
+        "watch": "На число умножаются все клетки $B$, не только диагональ.",
+        "kinds": [
+          "aat"
+        ]
+      },
+      {
+        "h": "След",
+        "lines": [
+          "$${=tline}$$"
+        ],
+        "plan": [
+          "$$\\operatorname{tr} C = c_{11} + c_{22}$$"
+        ],
+        "why": "След квадратной матрицы это сумма элементов главной диагонали.",
+        "watch": "Главная диагональ идёт из левого верхнего угла в правый нижний."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var KS = [];
+
+function _rm(R, r, c) {
+  var out = [];
+  for (var i = 0; i < r; i++) {
+    var row = [];
+    for (var j = 0; j < c; j++) {
+      row.push(F.make(R.int(-4, 5)));
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function _e(n, k) {
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    var row = [];
+    for (var j = 0; j < n; j++) {
+      row.push(F.make(i === j ? k : 0));
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function _msub(P, Q) {
+  var out = [];
+  for (var i = 0; i < P.length; i++) {
+    var row = [];
+    for (var j = 0; j < P[i].length; j++) {
+      row.push(F.sub(P[i][j], Q[i][j]));
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function _all_minus(P, k) {
+  var out = [];
+  for (var i = 0; i < P.length; i++) {
+    var row = [];
+    for (var j = 0; j < P[i].length; j++) {
+      row.push(F.sub(P[i][j], F.make(k)));
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function rawGen(R, kind) {
+  var k = R.int(2, 5);
+  var cols = 2;
+  if (kind === 'aat' && R.chance(0.5)) {
+    cols = 3;
+  }
+  var A = _rm(R, 2, cols);
+  var B = _rm(R, 2, 2);
+  return { k: k, n: cols, A: A, B: B };
+}
+
+function _c(d) {
+  var A = d.A, B = d.B, k = d.k;
+  if (d.kind === 'abt') {
+    return F.m_t(F.mmul(A, B));
+  }
+  if (d.kind === 'atb') {
+    return _msub(F.mmul(F.m_t(A), B), _e(2, k));
+  }
+  return _msub(F.mmul(A, F.m_t(A)), F.mscale(B, F.make(k)));
+}
+
+function _tr(M) {
+  return F.add(M[0][0], M[1][1]);
+}
+
+function _anti(M) {
+  return F.add(M[0][1], M[1][0]);
+}
+
+function _sq(d) {
+  return d.n === 2;
+}
+
+function _wide(d) {
+  return d.n === 3;
+}
+
+function _trap_c(d) {
+  var A = d.A, B = d.B, k = d.k;
+  if (d.kind === 'abt') {
+    return [F.mmul(F.m_t(A), F.m_t(B)), F.mmul(A, B), null];
+  }
+  if (d.kind === 'atb') {
+    return [_all_minus(F.mmul(F.m_t(A), B), k), F.mmul(A, B),
+            _msub(F.mmul(F.m_t(A), B), _e(2, -k))];
+  }
+  var kb = F.mscale(B, F.make(k));
+  var ata = _sq(d) ? _msub(F.mmul(F.m_t(A), A), kb) : null;
+  var aa = _sq(d) ? _msub(F.mmul(A, A), kb) : null;
+  return [ata, aa, _msub(F.mmul(A, F.m_t(A)), B)];
+}
+
+function _zeros(M) {
+  var z = 0;
+  for (var i = 0; i < M.length; i++) {
+    var row = M[i];
+    for (var j = 0; j < row.length; j++) {
+      if (F.is_zero(row[j])) {
+        z += 1;
+      }
+    }
+  }
+  return z;
+}
+
+function _nonsym(d) {
+  var A = d.A;
+  if (_sq(d) && F.eq(A[0][1], A[1][0])) {
+    return false;
+  }
+  return _zeros(A) <= 1 && _zeros(d.B) <= 1;
+}
+
+function _c_ok(d) {
+  var C = _c(d);
+  for (var i = 0; i < C.length; i++) {
+    var row = C[i];
+    for (var j = 0; j < row.length; j++) {
+      if (Math.abs(row[j].n) > 40) {
+        return false;
+      }
+    }
+  }
+  if (_zeros(C) > 1) {
+    return false;
+  }
+  return !F.meq(C, d.A) && !F.meq(C, d.B);
+}
+
+function _traps_ok(d) {
+  var C = _c(d);
+  var got = [C];
+  var ts = _trap_c(d);
+  for (var i = 0; i < ts.length; i++) {
+    var t = ts[i];
+    if (t === null) {
+      continue;
+    }
+    for (var j = 0; j < got.length; j++) {
+      if (F.meq(t, got[j])) {
+        return false;
+      }
+    }
+    got.push(t);
+  }
+  return !F.eq(_tr(C), _anti(C));
+}
+
+var FITS = [_nonsym, _c_ok, _traps_ok];
+
+function calc(d) {
+  var C = _c(d);
+  return { C: C, tr: _tr(C) };
+}
+
+var CALC = {};
+
+function _t0(d) {
+  return _trap_c(d)[0];
+}
+
+function _t1(d) {
+  return _trap_c(d)[1];
+}
+
+function _t2(d) {
+  return _trap_c(d)[2];
+}
+
+function _is_aat_sq(d) {
+  return d.kind === 'aat' && d.n === 2;
+}
+
+var TF = {
+  abt: _t0,
+  nott: _t1,
+  allk: _t0,
+  atb: _t1,
+  signk: _t2,
+  ata: _t0,
+  aa: _t1,
+  kb: _t2,
+  anti: function (d) { return _anti(_c(d)); }
+};
+
+function _prod_lines(P, Q, name) {
+  var M = F.mmul(P, Q);
+  return ['$$' + name + ' = ' + F.mtex(P) + ' \\cdot ' + F.mtex(Q) + ' = ' + F.mtex(M) + '$$'];
+}
+
+function _vals_main(d) {
+  var A = d.A, B = d.B, k = d.k;
+  if (d.kind === 'abt') {
+    return _prod_lines(A, B, 'A \\cdot B');
+  }
+  if (d.kind === 'atb') {
+    return _prod_lines(F.m_t(A), B, 'A^{T} \\cdot B');
+  }
+  return _prod_lines(A, F.m_t(A), 'A \\cdot A^{T}');
+}
+
+function _sub_line(d) {
+  var A = d.A, B = d.B, k = d.k;
+  var C = _c(d);
+  if (d.kind === 'abt') {
+    return 'C = (A \\cdot B)^{T} = ' + F.mtex(C);
+  }
+  if (d.kind === 'atb') {
+    return ('C = A^{T} \\cdot B - ' + String(k) + ' E = ' + F.mtex(F.mmul(F.m_t(A), B)) + ' - '
+            + F.mtex(_e(2, k)) + ' = ' + F.mtex(C));
+  }
+  return ('C = A \\cdot A^{T} - ' + String(k) + ' B = ' + F.mtex(F.mmul(A, F.m_t(A))) + ' - '
+          + F.mtex(F.mscale(B, F.make(k))) + ' = ' + F.mtex(C));
+}
+
+function _tr_line(d) {
+  var C = _c(d);
+  return '\\operatorname{tr} C = c_{11} + c_{22} = ' + F.sum_tex([C[0][0], C[1][1]]) + ' = ' + F.tex(_tr(C));
+}
+
+function _size(d) {
+  return '2 × ' + String(d.n);
+}
+
+function _size_t(d) {
+  return String(d.n) + ' × 2';
+}
+
+var VAL = {
+  At: function (d) { return F.m_t(d.A); },
+  main: _vals_main,
+  sline: _sub_line,
+  tline: _tr_line,
+  sz: _size,
+  szt: _size_t
+};
+  // ---- конец формул ----
+
+  var WHENF = {_is_aat_sq: _is_aat_sq, _sq: _sq, _wide: _wide};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT30 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "lindep",
+    "module": "mt30",
+    "title": "Линейная зависимость векторов",
+    "sub": "параметр и разложение по двум векторам",
+    "group": "Линейная алгебра"
+  };
+
+  var KINDS = null;
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "ok": true,
+    "a1": [
+      1,
+      2,
+      -1
+    ],
+    "a2": [
+      3,
+      -1,
+      2
+    ],
+    "a3": [
+      -1,
+      5,
+      -4
+    ],
+    "j": 2,
+    "al": {
+      "n": 2,
+      "d": 1
+    },
+    "be": {
+      "n": -1,
+      "d": 1
+    }
+  };
+
+  var ASK = [
+    {
+      "key": "lam",
+      "kind": "frac",
+      "s": "\\lambda",
+      "n": "Значение λ"
+    },
+    {
+      "key": "al",
+      "kind": "frac",
+      "s": "\\alpha",
+      "n": "Коэффициент α"
+    },
+    {
+      "key": "be",
+      "kind": "frac",
+      "s": "\\beta",
+      "n": "Коэффициент β"
+    }
+  ];
+
+  var MIDS = [
+    {
+      "key": "mC",
+      "name": "алгебраическое дополнение при λ",
+      "tex": "A_{3j}"
+    },
+    {
+      "key": "mR",
+      "name": "свободный член уравнения для λ",
+      "tex": "D(0)"
+    },
+    {
+      "key": "mD",
+      "name": "определитель системы для α и β",
+      "tex": "\\Delta"
+    }
+  ];
+
+  var TRAPS = [
+    {
+      "key": "sign",
+      "ask": "lam",
+      "q": "Верно ли взят знак алгебраического дополнения при $\\lambda$ и сменился ли знак свободного члена при переносе? Подставьте найденное $\\lambda$ в определитель: получается ли ноль?"
+    },
+    {
+      "key": "uns",
+      "ask": "lam",
+      "q": "Алгебраическое дополнение $A_{ij}$ это минор, умноженный на $(-1)^{i+j}$. Учли ли вы этот множитель у каждого слагаемого?"
+    },
+    {
+      "key": "swap_a",
+      "ask": "al",
+      "q": "Какой вектор умножается на $\\alpha$, а какой на $\\beta$? Проверьте, в каком столбце системы стоят координаты $\\vec a_1$."
+    },
+    {
+      "key": "swap_b",
+      "ask": "be",
+      "q": "Какой вектор умножается на $\\alpha$, а какой на $\\beta$? Проверьте, в каком столбце системы стоят координаты $\\vec a_1$."
+    },
+    {
+      "key": "neg_a",
+      "ask": "al",
+      "q": "Равенство $\\vec a_3 = \\alpha \\vec a_1 + \\beta \\vec a_2$ или $\\vec a_3 + \\alpha \\vec a_1 + \\beta \\vec a_2 = \\vec 0$: какое из них просят найти?"
+    },
+    {
+      "key": "neg_b",
+      "ask": "be",
+      "q": "Равенство $\\vec a_3 = \\alpha \\vec a_1 + \\beta \\vec a_2$ или $\\vec a_3 + \\alpha \\vec a_1 + \\beta \\vec a_2 = \\vec 0$: какое из них просят найти?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "v1"
+    },
+    {
+      "key": "v2"
+    },
+    {
+      "key": "v3"
+    },
+    {
+      "key": "det"
+    },
+    {
+      "key": "cofs"
+    },
+    {
+      "key": "expand"
+    },
+    {
+      "key": "lineq"
+    },
+    {
+      "key": "lamfr"
+    },
+    {
+      "key": "cj"
+    },
+    {
+      "key": "ck"
+    },
+    {
+      "key": "cl"
+    },
+    {
+      "key": "sys2"
+    },
+    {
+      "key": "dl"
+    },
+    {
+      "key": "alfr"
+    },
+    {
+      "key": "befr"
+    },
+    {
+      "key": "chk"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": "При каком значении $\\lambda$ векторы $\\vec a_1$, $\\vec a_2$, $\\vec a_3$ линейно зависимы? При этом $\\lambda$ разложите $\\vec a_3$ по двум другим векторам: $\\vec a_3 = \\alpha \\vec a_1 + \\beta \\vec a_2$.",
+    "given": [
+      "\\vec a_1 = {=v1}",
+      "\\vec a_2 = {=v2}",
+      "\\vec a_3 = {=v3}"
+    ],
+    "steps": [
+      {
+        "h": "Условие зависимости",
+        "lines": [
+          "Три вектора в пространстве линейно зависимы тогда и только тогда, когда определитель из их координат равен нулю:",
+          "$$D(\\lambda) = {=det} = 0$$",
+          "Раскладываем определитель по третьей строке. Алгебраические дополнения:",
+          {
+            "each": "cofs"
+          },
+          "$$D(\\lambda) = {=expand} = {=lineq}$$"
+        ],
+        "plan": [
+          "$$D(\\lambda) = a_{31} A_{31} + a_{32} A_{32} + a_{33} A_{33}, \\quad A_{3j} = (-1)^{3+j} M_{3j}$$",
+          "Разложите определитель по строке с $\\lambda$: получится линейное выражение от $\\lambda$."
+        ],
+        "why": "У зависимых векторов одна строка определителя есть комбинация других, и определитель равен нулю. Верно и обратное: если определитель равен нулю, строки линейно зависимы.",
+        "watch": "У среднего элемента строки знак $(-1)^{3+2}$ отрицательный: минор берут с минусом."
+      },
+      {
+        "h": "Значение λ",
+        "lines": [
+          "$${=lineq} = 0$$",
+          "$$\\lambda = {=lamfr}{=lam}$$"
+        ],
+        "plan": [
+          "Приравняйте разложение к нулю и решите линейное уравнение."
+        ],
+        "why": "Коэффициент при $\\lambda$ не равен нулю, поэтому значение $\\lambda$ единственное.",
+        "watch": "При переносе свободного члена в правую часть его знак меняется."
+      },
+      {
+        "h": "Коэффициенты α и β",
+        "lines": [
+          "Записываем $\\vec a_3 = \\alpha \\vec a_1 + \\beta \\vec a_2$ по координатам. Координата ${=cj}$ содержит $\\lambda$, берём координаты ${=ck}$ и ${=cl}$:",
+          "$${=sys2}$$",
+          "Решаем по формулам Крамера:",
+          {
+            "each": "dl"
+          },
+          "$$\\alpha = \\dfrac{\\Delta_\\alpha}{\\Delta} = {=alfr}{=al}, \\quad \\beta = \\dfrac{\\Delta_\\beta}{\\Delta} = {=befr}{=be}$$"
+        ],
+        "plan": [
+          "$$\\vec a_3 = \\alpha \\vec a_1 + \\beta \\vec a_2$$",
+          "Запишите равенство по двум координатам без $\\lambda$ и решите систему двух уравнений."
+        ],
+        "why": "Определитель этой системы это минор при $\\lambda$, он не равен нулю, поэтому решение единственное.",
+        "watch": "В первом столбце системы стоят координаты $\\vec a_1$, во втором $\\vec a_2$."
+      },
+      {
+        "h": "Проверка",
+        "lines": [
+          "Подставляем $\\alpha$ и $\\beta$ в координату ${=cj}$:",
+          "$${=chk} = {=lam}$$",
+          "Получилось найденное $\\lambda$: все три координаты сходятся."
+        ],
+        "plan": [
+          "Подставьте $\\alpha$ и $\\beta$ в координату с $\\lambda$ и сравните."
+        ],
+        "why": "Координата с $\\lambda$ в систему не входила, поэтому она проверяет и $\\lambda$, и коэффициенты.",
+        "watch": "Сравнивайте именно координату с $\\lambda$: две другие верны по построению системы."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var AB = [[-3, 1], [-2, 1], [-1, 1], [1, 1], [2, 1], [3, 1], [-1, 2], [1, 2], [-3, 2], [3, 2]];
+var CN = ['x', 'y', 'z'];
+
+function _minor(a1, a2, j) {
+  if (j === 0) {
+    return a1[1] * a2[2] - a1[2] * a2[1];
+  }
+  if (j === 1) {
+    return a1[0] * a2[2] - a1[2] * a2[0];
+  }
+  return a1[0] * a2[1] - a1[1] * a2[0];
+}
+
+function _cof(a1, a2, j) {
+  var m = _minor(a1, a2, j);
+  return (j === 1 ? -m : m);
+}
+
+function _zeros(v) {
+  var z = 0;
+  for (var i = 0; i < 3; i++) {
+    if (v[i] === 0) {
+      z += 1;
+    }
+  }
+  return z;
+}
+
+function _others(j) {
+  if (j === 0) {
+    return [1, 2];
+  }
+  if (j === 1) {
+    return [0, 2];
+  }
+  return [0, 1];
+}
+
+function rawGen(R) {
+  var a1 = [R.int(-4, 4), R.int(-4, 4), R.int(-4, 4)];
+  var a2 = [R.int(-4, 4), R.int(-4, 4), R.int(-4, 4)];
+  var pa = R.pick(AB);
+  var pb = R.pick(AB);
+  var j = R.int(0, 2);
+  var al = F.make(pa[0], pa[1]);
+  var be = F.make(pb[0], pb[1]);
+  var a3 = [];
+  var ok = true;
+  for (var i = 0; i < 3; i++) {
+    var c = F.add(F.mul(al, F.make(a1[i])), F.mul(be, F.make(a2[i])));
+    if (!F.is_int(c)) {
+      ok = false;
+      a3.push(0);
+    } else {
+      a3.push(c.n);
+    }
+  }
+  return { ok: ok, a1: a1, a2: a2, a3: a3, j: j, al: al, be: be };
+}
+
+function _fit_vec(d) {
+  for (var i = 0; i < 3; i++) {
+    if (Math.abs(d.a3[i]) > 12) {
+      return false;
+    }
+  }
+  return _zeros(d.a1) <= 1 && _zeros(d.a2) <= 1 && _zeros(d.a3) <= 1;
+}
+
+function _fit_trap(d) {
+  return !F.eq(_lam_unsigned(d), F.make(d.a3[d.j]));
+}
+
+var FITS = [
+  function (d) { return d.ok; },
+  function (d) { return _fit_vec(d); },
+  function (d) { return _minor(d.a1, d.a2, d.j) !== 0; },
+  function (d) { return d.a3[d.j] !== 0; },
+  function (d) { return !F.eq(d.al, d.be); },
+  function (d) { return !F.eq(d.al, F.neg(d.be)); },
+  function (d) { return _fit_trap(d); }
+];
+
+function calc(d) {
+  return { lam: d.a3[d.j], al: d.al, be: d.be };
+}
+
+function _rest(d) {
+  var s = 0;
+  for (var k = 0; k < 3; k++) {
+    if (k !== d.j) {
+      s += d.a3[k] * _cof(d.a1, d.a2, k);
+    }
+  }
+  return s;
+}
+
+function _lam_unsigned(d) {
+  var s = 0;
+  for (var k = 0; k < 3; k++) {
+    if (k !== d.j) {
+      s += d.a3[k] * _minor(d.a1, d.a2, k);
+    }
+  }
+  return F.div(F.make(-s), F.make(_minor(d.a1, d.a2, d.j)));
+}
+
+function _cell(d, k) {
+  if (k === d.j) {
+    return '\\lambda';
+  }
+  return String(d.a3[k]);
+}
+
+function _det_tex(d) {
+  var a1 = d.a1, a2 = d.a2;
+  return ('\\begin{vmatrix} ' + String(a1[0]) + ' & ' + String(a1[1]) + ' & ' + String(a1[2]) + ' \\\\ '
+        + String(a2[0]) + ' & ' + String(a2[1]) + ' & ' + String(a2[2]) + ' \\\\ '
+        + _cell(d, 0) + ' & ' + _cell(d, 1) + ' & ' + _cell(d, 2) + ' \\end{vmatrix}');
+}
+
+function _cof_lines(d) {
+  var a1 = d.a1, a2 = d.a2;
+  var out = [];
+  for (var k = 0; k < 3; k++) {
+    var o = _others(k);
+    var sg = (k === 1 ? '-' : '');
+    out.push('$$A_{3' + String(k + 1) + '} = ' + sg + '\\begin{vmatrix} ' + String(a1[o[0]]) + ' & ' + String(a1[o[1]])
+           + ' \\\\ ' + String(a2[o[0]]) + ' & ' + String(a2[o[1]]) + ' \\end{vmatrix} = '
+           + String(_cof(a1, a2, k)) + '$$');
+  }
+  return out;
+}
+
+function _expand(d) {
+  var parts = [];
+  for (var k = 0; k < 3; k++) {
+    var c = _cof(d.a1, d.a2, k);
+    if (k === d.j) {
+      parts.push('\\lambda \\cdot ' + F.tex_p(c));
+    } else {
+      parts.push(F.tex_p(d.a3[k]) + ' \\cdot ' + F.tex_p(c));
+    }
+  }
+  return parts.join(' + ');
+}
+
+function _lin_eq(d) {
+  var c = _cof(d.a1, d.a2, d.j);
+  var r = _rest(d);
+  var s;
+  if (c === 1) {
+    s = '\\lambda';
+  } else if (c === -1) {
+    s = '-\\lambda';
+  } else {
+    s = String(c) + '\\lambda';
+  }
+  if (r > 0) {
+    s += ' + ' + String(r);
+  } else if (r < 0) {
+    s += ' - ' + String(-r);
+  }
+  return s;
+}
+
+function _qfrac(num, den) {
+  if (den === 1 || den === -1) {
+    return '';
+  }
+  if (F.div(F.make(num), F.make(den)).d === Math.abs(den)) {
+    return '';
+  }
+  return (num * den < 0 ? '-' : '') + '\\dfrac{' + String(Math.abs(num)) + '}{' + String(Math.abs(den)) + '} = ';
+}
+
+function _lam_frac(d) {
+  return _qfrac(-_rest(d), _cof(d.a1, d.a2, d.j));
+}
+
+function _d0(d) {
+  return _minor(d.a1, d.a2, d.j);
+}
+
+function _da(d) {
+  var o = _others(d.j);
+  var a2 = d.a2, a3 = d.a3;
+  return a3[o[0]] * a2[o[1]] - a2[o[0]] * a3[o[1]];
+}
+
+function _db(d) {
+  var o = _others(d.j);
+  var a1 = d.a1, a3 = d.a3;
+  return a1[o[0]] * a3[o[1]] - a3[o[0]] * a1[o[1]];
+}
+
+function _sys2(d) {
+  var o = _others(d.j);
+  var a1 = d.a1, a2 = d.a2, a3 = d.a3;
+  return F.sys_tex([[a1[o[0]], a2[o[0]]], [a1[o[1]], a2[o[1]]]], [a3[o[0]], a3[o[1]]], ['\\alpha', '\\beta']);
+}
+
+function _dline(d) {
+  var o = _others(d.j);
+  var a1 = d.a1, a2 = d.a2, a3 = d.a3;
+  var s0 = '\\begin{vmatrix} ' + String(a1[o[0]]) + ' & ' + String(a2[o[0]]) + ' \\\\ ' + String(a1[o[1]]) + ' & ' + String(a2[o[1]]) + ' \\end{vmatrix}';
+  var sa = '\\begin{vmatrix} ' + String(a3[o[0]]) + ' & ' + String(a2[o[0]]) + ' \\\\ ' + String(a3[o[1]]) + ' & ' + String(a2[o[1]]) + ' \\end{vmatrix}';
+  var sb = '\\begin{vmatrix} ' + String(a1[o[0]]) + ' & ' + String(a3[o[0]]) + ' \\\\ ' + String(a1[o[1]]) + ' & ' + String(a3[o[1]]) + ' \\end{vmatrix}';
+  return ['$$\\Delta = ' + s0 + ' = ' + String(_d0(d)) + '$$',
+          '$$\\Delta_\\alpha = ' + sa + ' = ' + String(_da(d)) + ', \\quad \\Delta_\\beta = ' + sb + ' = ' + String(_db(d)) + '$$'];
+}
+
+function _check(d) {
+  var j = d.j;
+  return F.prod_tex([d.al, F.make(d.a1[j])]) + ' + ' + F.prod_tex([d.be, F.make(d.a2[j])]);
+}
+
+function _vec(v) {
+  return '(' + String(v[0]) + '; ' + String(v[1]) + '; ' + String(v[2]) + ')';
+}
+
+function _vec3(d) {
+  return '(' + _cell(d, 0) + '; ' + _cell(d, 1) + '; ' + _cell(d, 2) + ')';
+}
+
+var VAL = {
+  v1: function (d) { return _vec(d.a1); },
+  v2: function (d) { return _vec(d.a2); },
+  v3: function (d) { return _vec3(d); },
+  det: function (d) { return _det_tex(d); },
+  cofs: function (d) { return _cof_lines(d); },
+  expand: function (d) { return _expand(d); },
+  lineq: function (d) { return _lin_eq(d); },
+  lamfr: function (d) { return _lam_frac(d); },
+  cj: function (d) { return CN[d.j]; },
+  ck: function (d) { return CN[_others(d.j)[0]]; },
+  cl: function (d) { return CN[_others(d.j)[1]]; },
+  sys2: function (d) { return _sys2(d); },
+  dl: function (d) { return _dline(d); },
+  alfr: function (d) { return _qfrac(_da(d), _d0(d)); },
+  befr: function (d) { return _qfrac(_db(d), _d0(d)); },
+  chk: function (d) { return _check(d); }
+};
+
+var CALC = {
+  mC: function (d) { return _cof(d.a1, d.a2, d.j); },
+  mR: function (d) { return _rest(d); },
+  mD: function (d) { return _d0(d); }
+};
+
+var TF = {
+  sign: function (d) { return -d.a3[d.j]; },
+  uns: function (d) { return _lam_unsigned(d); },
+  swap_a: function (d) { return d.be; },
+  swap_b: function (d) { return d.al; },
+  neg_a: function (d) { return F.neg(d.al); },
+  neg_b: function (d) { return F.neg(d.be); }
+};
+  // ---- конец формул ----
+
+  var WHENF = {};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT31 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "fsr",
+    "module": "mt31",
+    "title": "Фундаментальная система",
+    "sub": "решений однородной системы",
+    "group": "Линейная алгебра"
+  };
+
+  var KINDS = null;
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "A": [
+      [
+        1,
+        1,
+        0,
+        -1
+      ],
+      [
+        1,
+        2,
+        1,
+        -4
+      ],
+      [
+        2,
+        3,
+        1,
+        -5
+      ]
+    ],
+    "p1": 1,
+    "p2": -1,
+    "q1": -2,
+    "q2": 3
+  };
+
+  var ASK = [
+    {
+      "key": "P",
+      "kind": "matrix",
+      "s": "P",
+      "n": "Таблица: p₁, p₂ в первой строке, q₁, q₂ во второй"
+    }
+  ];
+
+  var MIDS = [];
+
+  var TRAPS = [
+    {
+      "key": "znak",
+      "ask": "P",
+      "q": "Что происходит со знаком слагаемого со свободной неизвестной, когда его переносят в другую часть равенства?"
+    },
+    {
+      "key": "stolb",
+      "ask": "P",
+      "q": "В первой строке таблицы стоят первые две координаты решения $\\vec e_1$. Как вы заполнили строки?"
+    },
+    {
+      "key": "nedel",
+      "ask": "P",
+      "q": "Как из уравнения второй строки выразить $x_2$, если коэффициент при нём не равен 1?"
+    },
+    {
+      "key": "obmen",
+      "ask": "P",
+      "q": "Какая свободная неизвестная равна 1 в решении $\\vec e_1$, а какая в $\\vec e_2$?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "sys"
+    },
+    {
+      "key": "Am"
+    },
+    {
+      "key": "gl"
+    },
+    {
+      "key": "r2"
+    },
+    {
+      "key": "r1"
+    },
+    {
+      "key": "x2l"
+    },
+    {
+      "key": "x1l"
+    },
+    {
+      "key": "e1"
+    },
+    {
+      "key": "e2"
+    },
+    {
+      "key": "chk"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": "Найдите фундаментальную систему решений однородной системы. Свободными неизвестными возьмите $x_3$ и $x_4$, базисные решения ищите в виде $\\vec e_1 = (p_1; p_2; 1; 0)$ и $\\vec e_2 = (q_1; q_2; 0; 1)$. Запишите числа в таблицу $P = \\begin{pmatrix} p_1 & p_2 \\\\ q_1 & q_2 \\end{pmatrix}$.",
+    "given": [
+      "{=sys}"
+    ],
+    "steps": [
+      {
+        "h": "Матрица системы",
+        "lines": [
+          "Свободные члены равны нулю и при преобразованиях строк не меняются, поэтому работаем только с матрицей коэффициентов:",
+          "$$A = {=Am}$$"
+        ],
+        "plan": [
+          "Выпишите коэффициенты при $x_1, x_2, x_3, x_4$ по строкам."
+        ],
+        "why": "У однородной системы столбец свободных членов нулевой, приписывать его к матрице не нужно.",
+        "watch": "Пропущенная неизвестная в уравнении даёт ноль в своём столбце."
+      },
+      {
+        "h": "Ступенчатый вид",
+        "lines": [
+          {
+            "each": "gl"
+          }
+        ],
+        "plan": [
+          "Обнулите элементы ниже ведущего элемента в первом столбце, затем во втором."
+        ],
+        "why": "Элементарные преобразования строк не меняют множество решений однородной системы.",
+        "watch": "Преобразование применяется ко всей строке, а не к одному элементу."
+      },
+      {
+        "h": "Ранг и свободные неизвестные",
+        "lines": [
+          "Третья строка обнулилась, ненулевых строк две.",
+          "$$\\operatorname{rang} A = 2, \\quad n - \\operatorname{rang} A = 4 - 2 = 2$$",
+          "Ведущие элементы стоят при $x_1$ и $x_2$: это базисные неизвестные, $x_3$ и $x_4$ свободные. Фундаментальная система состоит из двух решений."
+        ],
+        "plan": [
+          "$$n - \\operatorname{rang} A$$",
+          "Число решений в фундаментальной системе равно числу неизвестных $n$ минус ранг."
+        ],
+        "why": "Свободные неизвестные можно задавать произвольно, каждая даёт одно базисное решение.",
+        "watch": "Ранг равен числу ненулевых строк ступенчатой матрицы, а не числу уравнений."
+      },
+      {
+        "h": "Базисные неизвестные",
+        "lines": [
+          "Из второй строки:",
+          "$${=r2} = 0$$",
+          "$${=x2l}$$",
+          {
+            "s": "Из первой строки, подставляя $x_2$:",
+            "when": "_est_x2"
+          },
+          {
+            "s": "В первой строке $x_2$ нет, сразу выражаем $x_1$:",
+            "when": "_net_x2"
+          },
+          "$${=r1} = 0$$",
+          "$${=x1l}$$"
+        ],
+        "plan": [
+          "Выразите $x_2$ из второй строки, затем $x_1$ из первой через $x_3$ и $x_4$."
+        ],
+        "why": "Общее решение однородной системы выражает базисные неизвестные через свободные.",
+        "watch": "Слагаемые со свободными неизвестными переносят в правую часть со сменой знака."
+      },
+      {
+        "h": "Фундаментальная система",
+        "lines": [
+          "Полагаем $x_3 = 1$, $x_4 = 0$:",
+          "$$\\vec e_1 = {=e1}$$",
+          "Полагаем $x_3 = 0$, $x_4 = 1$:",
+          "$$\\vec e_2 = {=e2}$$",
+          "$$P = {=P}$$"
+        ],
+        "plan": [
+          "В общем решении положите по очереди одну свободную неизвестную равной 1, другую 0."
+        ],
+        "why": "Решения $\\vec e_1$ и $\\vec e_2$ линейно независимы, и любое решение системы их линейная комбинация.",
+        "watch": "$p_1$ и $p_2$ это коэффициенты при $x_3$ в выражениях для $x_1$ и $x_2$, $q_1$ и $q_2$ при $x_4$."
+      },
+      {
+        "h": "Проверка",
+        "lines": [
+          {
+            "each": "chk"
+          }
+        ],
+        "plan": [
+          "Подставьте каждое решение во все три уравнения исходной системы."
+        ],
+        "why": "Базисное решение обязано обращать в ноль каждое уравнение исходной системы.",
+        "watch": "Подставляйте в исходную систему, а не в ступенчатую: так ловятся и ошибки преобразований."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var NZ = [-4, -3, -2, -1, 1, 2, 3, 4];
+var KK = [-2, -1, 1, 2];
+var XS = ['x_1', 'x_2', 'x_3', 'x_4'];
+
+function _pairs() {
+  var out = [];
+  for (var a1 = -2; a1 <= 2; a1++) {
+    for (var b1 = -2; b1 <= 2; b1++) {
+      for (var a2 = -2; a2 <= 2; a2++) {
+        for (var b2 = -2; b2 <= 2; b2++) {
+          var m = a1 * b2 - a2 * b1;
+          if (m === 1 || m === -1 || m === 2 || m === -2) {
+            out.push([a1, b1, a2, b2]);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+var AB = _pairs();
+
+function _row(a, b, p1, p2, q1, q2) {
+  return [a, b, -(a * p1 + b * p2), -(a * q1 + b * q2)];
+}
+
+function rawGen(R) {
+  var p1 = R.pick(NZ);
+  var p2 = R.pick(NZ);
+  var q1 = R.pick(NZ);
+  var q2 = R.pick(NZ);
+  var ab = R.pick(AB);
+  var a1 = ab[0];
+  var b1 = ab[1];
+  var a2 = ab[2];
+  var b2 = ab[3];
+  var k1 = R.pick(KK);
+  var k2 = R.pick(KK);
+  var order = R.some([0, 1, 2], 3);
+  var r1 = _row(a1, b1, p1, p2, q1, q2);
+  var r2 = _row(a2, b2, p1, p2, q1, q2);
+  var r3 = [];
+  for (var i = 0; i < 4; i++) {
+    r3.push(k1 * r1[i] + k2 * r2[i]);
+  }
+  var rows = [r1, r2, r3];
+  var A = [rows[order[0]], rows[order[1]], rows[order[2]]];
+  return { A: A, p1: p1, p2: p2, q1: q1, q2: q2 };
+}
+
+function _op(i, r, t) {
+  var si = String(i);
+  var sr = String(r);
+  if (t === 1) {
+    return 'Из строки ' + si + ' вычитаем строку ' + sr + '.';
+  }
+  if (t === -1) {
+    return 'К строке ' + si + ' прибавляем строку ' + sr + '.';
+  }
+  if (t > 1) {
+    return 'Из строки ' + si + ' вычитаем строку ' + sr + ', умноженную на ' + String(t) + '.';
+  }
+  return 'К строке ' + si + ' прибавляем строку ' + sr + ', умноженную на ' + String(-t) + '.';
+}
+
+function _copy(M) {
+  var out = [];
+  for (var i = 0; i < M.length; i++) {
+    out.push([M[i][0], M[i][1], M[i][2], M[i][3]]);
+  }
+  return out;
+}
+
+function _sub(u, v, t) {
+  return [u[0] - t * v[0], u[1] - t * v[1], u[2] - t * v[2], u[3] - t * v[3]];
+}
+
+function _gauss(A) {
+  var M = _copy(A);
+  var groups = [];
+  var p = -1;
+  for (var i = 0; i < 3; i++) {
+    if (p < 0 && M[i][0] === 1) {
+      p = i;
+    }
+  }
+  if (p < 0) {
+    return null;
+  }
+  var texts = [];
+  if (p !== 0) {
+    var tmp = M[0];
+    M[0] = M[p];
+    M[p] = tmp;
+    texts.push('Меняем местами строки 1 и ' + String(p + 1) + '.');
+  }
+  for (var i2 = 1; i2 < 3; i2++) {
+    var t = M[i2][0];
+    if (t !== 0) {
+      M[i2] = _sub(M[i2], M[0], t);
+      texts.push(_op(i2 + 1, 1, t));
+    }
+  }
+  if (texts.length > 0) {
+    groups.push([texts, _copy(M)]);
+  }
+  var c1 = M[1][1];
+  var c2 = M[2][1];
+  if (c1 === 0 && c2 === 0) {
+    return null;
+  }
+  var texts2 = [];
+  if (c1 === 0 || (c2 !== 0 && Math.abs(c2) < Math.abs(c1))) {
+    var tmp2 = M[1];
+    M[1] = M[2];
+    M[2] = tmp2;
+    texts2.push('Меняем местами строки 2 и 3.');
+  }
+  if (M[2][1] !== 0) {
+    var tf = F.div(F.make(M[2][1]), F.make(M[1][1]));
+    if (!F.is_int(tf)) {
+      return null;
+    }
+    var t2 = tf.n;
+    M[2] = _sub(M[2], M[1], t2);
+    texts2.push(_op(3, 2, t2));
+  }
+  for (var j = 0; j < 4; j++) {
+    if (M[2][j] !== 0) {
+      return null;
+    }
+  }
+  if (texts2.length > 0) {
+    groups.push([texts2, _copy(M)]);
+  }
+  return { M: M, groups: groups };
+}
+
+function _small(d) {
+  var z = 0;
+  for (var i = 0; i < 3; i++) {
+    var rz = 0;
+    for (var j = 0; j < 4; j++) {
+      if (Math.abs(d.A[i][j]) > 9) {
+        return false;
+      }
+      if (d.A[i][j] === 0) {
+        z += 1;
+        rz += 1;
+      }
+    }
+    if (rz > 1) {
+      return false;
+    }
+  }
+  return z <= 2;
+}
+
+function _gauss_ok(d) {
+  var g = _gauss(d.A);
+  if (g === null) {
+    return false;
+  }
+  for (var i = 0; i < 2; i++) {
+    for (var j = 0; j < 4; j++) {
+      if (Math.abs(g.M[i][j]) > 30) {
+        return false;
+      }
+    }
+  }
+  for (var k = 0; k < g.groups.length; k++) {
+    var M = g.groups[k][1];
+    for (var i2 = 0; i2 < 3; i2++) {
+      for (var j2 = 0; j2 < 4; j2++) {
+        if (Math.abs(M[i2][j2]) > 30) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+var FITS = [
+  function (d) { return d.p2 !== d.q1; },
+  function (d) { return d.p1 !== d.q1 || d.p2 !== d.q2; },
+  function (d) { return _small(d); },
+  function (d) { return _gauss_ok(d); }
+];
+
+function calc(d) {
+  return { P: [[d.p1, d.p2], [d.q1, d.q2]] };
+}
+
+var CALC = {};
+
+function _ech(d) {
+  return _gauss(d.A).M;
+}
+
+function _nedel(d) {
+  var E = _ech(d);
+  if (E[1][1] === 1) {
+    return null;
+  }
+  var p2 = -E[1][2];
+  var q2 = -E[1][3];
+  var p1 = -E[0][1] * p2 - E[0][2];
+  var q1 = -E[0][1] * q2 - E[0][3];
+  return [[p1, p2], [q1, q2]];
+}
+
+var TF = {
+  znak: function (d) { return [[-d.p1, -d.p2], [-d.q1, -d.q2]]; },
+  stolb: function (d) { return [[d.p1, d.q1], [d.p2, d.q2]]; },
+  nedel: _nedel,
+  obmen: function (d) { return [[d.q1, d.q2], [d.p1, d.p2]]; }
+};
+
+function _group_lines(d) {
+  var g = _gauss(d.A);
+  var out = [];
+  for (var k = 0; k < g.groups.length; k++) {
+    var texts = g.groups[k][0];
+    for (var i = 0; i < texts.length; i++) {
+      out.push(texts[i]);
+    }
+    out.push('$$\\sim ' + F.mtex(g.groups[k][1], 'p') + '$$');
+  }
+  return out;
+}
+
+function _x2_expr(d) {
+  return F.lin([d.p2, d.q2], ['x_3', 'x_4']);
+}
+
+function _x1_expr(d) {
+  return F.lin([d.p1, d.q1], ['x_3', 'x_4']);
+}
+
+function _x2_line(d) {
+  var E = _ech(d);
+  var dd = E[1][1];
+  if (dd === 1) {
+    return 'x_2 = ' + _x2_expr(d);
+  }
+  var num = F.lin([-E[1][2], -E[1][3]], ['x_3', 'x_4']);
+  if (dd === -1) {
+    return 'x_2 = -(' + num + ') = ' + _x2_expr(d);
+  }
+  return 'x_2 = \\dfrac{' + num + '}{' + String(dd) + '} = ' + _x2_expr(d);
+}
+
+function _x1_line(d) {
+  var E = _ech(d);
+  var c = -E[0][1];
+  var tail = F.lin([-E[0][2], -E[0][3]], ['x_3', 'x_4']);
+  var s;
+  if (c === 0) {
+    return 'x_1 = ' + _x1_expr(d);
+  }
+  if (c === 1) {
+    var head = '(' + _x2_expr(d) + ')';
+    if (tail === '0') {
+      s = head;
+    } else if (tail[0] === '-') {
+      s = head + ' - ' + tail.substring(1);
+    } else {
+      s = head + ' + ' + tail;
+    }
+  } else if (c === -1) {
+    var head2 = '-(' + _x2_expr(d) + ')';
+    if (tail === '0') {
+      s = head2;
+    } else if (tail[0] === '-') {
+      s = head2 + ' - ' + tail.substring(1);
+    } else {
+      s = head2 + ' + ' + tail;
+    }
+  } else {
+    var head3 = String(c) + '(' + _x2_expr(d) + ')';
+    if (tail === '0') {
+      s = head3;
+    } else if (tail[0] === '-') {
+      s = head3 + ' - ' + tail.substring(1);
+    } else {
+      s = head3 + ' + ' + tail;
+    }
+  }
+  return 'x_1 = ' + s + ' = ' + _x1_expr(d);
+}
+
+function _est_x2(d) {
+  return _ech(d)[0][1] !== 0;
+}
+
+function _net_x2(d) {
+  return _ech(d)[0][1] === 0;
+}
+
+function _chk_lines(d) {
+  var A = d.A;
+  var es = [[d.p1, d.p2, 1, 0], [d.q1, d.q2, 0, 1]];
+  var out = [];
+  for (var k = 0; k < 2; k++) {
+    out.push('Решение $\\vec e_' + String(k + 1) + '$:');
+    for (var i = 0; i < 3; i++) {
+      var s = [];
+      for (var j = 0; j < 4; j++) {
+        if (A[i][j] !== 0 && es[k][j] !== 0) {
+          s.push(F.prod_tex([F.make(A[i][j]), F.make(es[k][j])]));
+        }
+      }
+      out.push('$$' + (s.length > 0 ? s.join(' + ') : '0') + ' = 0$$');
+    }
+  }
+  return out;
+}
+
+var VAL = {
+  sys: function (d) { return F.sys_tex(d.A, [0, 0, 0], XS); },
+  Am: function (d) { return d.A; },
+  gl: _group_lines,
+  r2: function (d) { return F.lin(_ech(d)[1], XS); },
+  r1: function (d) { return F.lin(_ech(d)[0], XS); },
+  x2l: _x2_line,
+  x1l: _x1_line,
+  e1: function (d) { return '(' + String(d.p1) + '; ' + String(d.p2) + '; 1; 0)'; },
+  e2: function (d) { return '(' + String(d.q1) + '; ' + String(d.q2) + '; 0; 1)'; },
+  chk: _chk_lines
+};
+
+function _yak_sys(v) {
+  var s = v.given[0];
+  var a = s.indexOf('\\begin{cases}') + '\\begin{cases}'.length;
+  var b = s.indexOf('\\end{cases}');
+  var rows = [];
+  var parts = s.substring(a, b).split('\\\\');
+  for (var pi = 0; pi < parts.length; pi++) {
+    var part = parts[pi];
+    var lhs = part.split('=')[0].split(' ').join('');
+    var row = [0, 0, 0, 0];
+    var i = 0;
+    while (i < lhs.length) {
+      var sg = 1;
+      if (lhs[i] === '+' || lhs[i] === '-') {
+        sg = (lhs[i] === '-' ? -1 : 1);
+        i += 1;
+      }
+      var k = i;
+      while (i < lhs.length && lhs[i] >= '0' && lhs[i] <= '9') {
+        i += 1;
+      }
+      var c = (i > k) ? parseInt(lhs.substring(k, i), 10) : 1;
+      row[parseInt(lhs.substring(i + 2, i + 3), 10) - 1] = sg * c;
+      i += 3;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function _yak_rank2(A, Fr) {
+  function d3(c) {
+    var M = [];
+    for (var i = 0; i < 3; i++) {
+      M.push([Fr(A[i][c[0]]), Fr(A[i][c[1]]), Fr(A[i][c[2]])]);
+    }
+    return (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+            + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]));
+  }
+  var cols = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
+  for (var ci = 0; ci < cols.length; ci++) {
+    if (d3(cols[ci]) !== 0) {
+      return false;
+    }
+  }
+  var rws = [[0, 1], [0, 2], [1, 2]];
+  for (var ri = 0; ri < rws.length; ri++) {
+    for (var c1 = 0; c1 < 4; c1++) {
+      for (var c2 = c1 + 1; c2 < 4; c2++) {
+        if (A[rws[ri][0]][c1] * A[rws[ri][1]][c2] - A[rws[ri][0]][c2] * A[rws[ri][1]][c1] !== 0) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function _yak_check(v, Y) {
+  var A = _yak_sys(v);
+  var P = v.ask.P;
+  var es = [[P[0][0], P[0][1], 1, 0], [P[1][0], P[1][1], 0, 1]];
+  for (var k = 0; k < 2; k++) {
+    for (var i = 0; i < 3; i++) {
+      var s = 0;
+      for (var j = 0; j < 4; j++) {
+        s += A[i][j] * es[k][j];
+      }
+      if (s !== 0) {
+        return 'решение e' + String(k + 1) + ' не обращает в ноль уравнение ' + String(i + 1) + ' (' + String(s) + ')';
+      }
+    }
+  }
+  if (!_yak_rank2(A, Y.Fraction)) {
+    return 'ранг системы не 2';
+  }
+  return null;
+}
+
+function _yak_g(s) {
+  return function (v, Y) { return v.given[0] === s; };
+}
+  // ---- конец формул ----
+
+  var WHENF = {_est_x2: _est_x2, _net_x2: _net_x2};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT32 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "triangle",
+    "module": "mt32",
+    "title": "Треугольник на плоскости",
+    "sub": "середина стороны, высота, площадь",
+    "group": "Аналитическая геометрия"
+  };
+
+  var KINDS = null;
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "xa": 1,
+    "ya": 2,
+    "xb": -3,
+    "yb": -1,
+    "xc": 5,
+    "yc": -3
+  };
+
+  var ASK = [
+    {
+      "key": "xM",
+      "kind": "frac",
+      "s": "x_M",
+      "n": "Абсцисса середины M стороны BC"
+    },
+    {
+      "key": "yM",
+      "kind": "frac",
+      "s": "y_M",
+      "n": "Ордината середины M стороны BC"
+    },
+    {
+      "key": "h",
+      "kind": "coef",
+      "n": "Уравнение высоты из вершины A",
+      "vars": [
+        "x",
+        "y"
+      ]
+    },
+    {
+      "key": "S",
+      "kind": "frac",
+      "s": "S",
+      "n": "Площадь треугольника ABC"
+    }
+  ];
+
+  var MIDS = [
+    {
+      "key": "dt",
+      "name": "определитель из векторов AB и AC",
+      "tex": "\\Delta"
+    }
+  ];
+
+  var TRAPS = [
+    {
+      "key": "raz_x",
+      "ask": "xM",
+      "q": "Середина отрезка: координаты концов складываются или вычитаются?"
+    },
+    {
+      "key": "raz_y",
+      "ask": "yM",
+      "q": "Середина отрезка: координаты концов складываются или вычитаются?"
+    },
+    {
+      "key": "half_x",
+      "ask": "xM",
+      "q": "Сумму координат концов нужно ещё на что-то разделить?"
+    },
+    {
+      "key": "half_y",
+      "ask": "yM",
+      "q": "Сумму координат концов нужно ещё на что-то разделить?"
+    },
+    {
+      "key": "dir",
+      "ask": "h",
+      "q": "Высота перпендикулярна стороне $BC$. Какую роль в общем уравнении играет вектор $\\overrightarrow{BC}$: направляющего вектора или нормали?"
+    },
+    {
+      "key": "thru_b",
+      "ask": "h",
+      "q": "Через какую вершину проходит высота? Подставьте её координаты в своё уравнение."
+    },
+    {
+      "key": "side",
+      "ask": "h",
+      "q": "Проходит ли ваша прямая через вершину $A$ и перпендикулярна ли она $BC$?"
+    },
+    {
+      "key": "no_half",
+      "ask": "S",
+      "q": "Модуль определителя даёт площадь параллелограмма. Какую часть от неё составляет треугольник?"
+    },
+    {
+      "key": "no_abs",
+      "ask": "S",
+      "q": "Площадь не бывает отрицательной. Что нужно взять от определителя?"
+    },
+    {
+      "key": "coords",
+      "ask": "S",
+      "q": "В определитель входят координаты векторов $\\overrightarrow{AB}$ и $\\overrightarrow{AC}$, а не координаты самих вершин. Что вы подставили?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "bcx"
+    },
+    {
+      "key": "bcy"
+    },
+    {
+      "key": "abx"
+    },
+    {
+      "key": "aby"
+    },
+    {
+      "key": "acx"
+    },
+    {
+      "key": "acy"
+    },
+    {
+      "key": "hk"
+    },
+    {
+      "key": "hl1"
+    },
+    {
+      "key": "hl2"
+    },
+    {
+      "key": "hl3"
+    },
+    {
+      "key": "sl"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": "Даны вершины треугольника $ABC$. Найдите координаты середины $M$ стороны $BC$, составьте общее уравнение высоты, проведённой из вершины $A$, и найдите площадь треугольника.",
+    "given": [
+      "A({@xa}; {@ya}), \\quad B({@xb}; {@yb}), \\quad C({@xc}; {@yc})"
+    ],
+    "steps": [
+      {
+        "h": "Середина стороны BC",
+        "lines": [
+          "$$x_M = \\dfrac{x_B + x_C}{2} = \\dfrac{{@xb} + {@xc|p}}{2} = {=xM}$$",
+          "$$y_M = \\dfrac{y_B + y_C}{2} = \\dfrac{{@yb} + {@yc|p}}{2} = {=yM}$$"
+        ],
+        "plan": [
+          "$$x_M = \\dfrac{x_B + x_C}{2}, \\quad y_M = \\dfrac{y_B + y_C}{2}$$"
+        ],
+        "why": "Середина делит отрезок пополам, поэтому каждая её координата равна среднему арифметическому координат концов."
+      },
+      {
+        "h": "Высота из вершины A",
+        "lines": [
+          "$$\\overrightarrow{BC} = ({=bcx}; {=bcy})$$",
+          "Высота перпендикулярна $BC$, поэтому $\\overrightarrow{BC}$ служит её нормальным вектором. Прямая проходит через точку $A$:",
+          "$${=hl1}$$",
+          {
+            "s": "Раскрываем скобки:",
+            "when": "_skobki"
+          },
+          {
+            "s": "$${=hl2}$$",
+            "when": "_skobki"
+          },
+          {
+            "s": "Делим все коэффициенты на ${=hk|p}$:",
+            "when": "_k_not1"
+          },
+          {
+            "s": "$${=hl3}$$",
+            "when": "_k_not1"
+          }
+        ],
+        "plan": [
+          "$$\\overrightarrow{BC} = (x_C - x_B; y_C - y_B)$$",
+          "$$(x_C - x_B)(x - x_A) + (y_C - y_B)(y - y_A) = 0$$"
+        ],
+        "why": "Вектор, перпендикулярный прямой, даёт коэффициенты при $x$ и $y$ в её общем уравнении.",
+        "watch": "Прямая должна пройти через вершину $A$, а не через $B$: подставьте координаты $A$ и проверьте, что получился ноль."
+      },
+      {
+        "h": "Площадь треугольника",
+        "lines": [
+          "$$\\overrightarrow{AB} = ({=abx}; {=aby}), \\quad \\overrightarrow{AC} = ({=acx}; {=acy})$$",
+          "$${=sl}$$"
+        ],
+        "plan": [
+          "$$S = \\dfrac{1}{2}\\left|(x_B - x_A)(y_C - y_A) - (y_B - y_A)(x_C - x_A)\\right|$$"
+        ],
+        "why": "Модуль определителя из двух векторов равен площади параллелограмма на них, треугольник составляет его половину.",
+        "watch": "Не забудьте модуль и множитель $\\dfrac{1}{2}$."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+function _gcd(u, v) {
+  var a = Math.abs(u);
+  var b = Math.abs(v);
+  while (b) {
+    var t = b;
+    b = a % b;
+    a = t;
+  }
+  return a;
+}
+
+function rawGen(R) {
+  var xa = R.int(-7, 7);
+  var ya = R.int(-7, 7);
+  var xb = R.int(-7, 7);
+  var yb = R.int(-7, 7);
+  var xc = R.int(-7, 7);
+  var yc = R.int(-7, 7);
+  return { xa: xa, ya: ya, xb: xb, yb: yb, xc: xc, yc: yc };
+}
+
+function _det(d) {
+  return (d.xb - d.xa) * (d.yc - d.ya) - (d.yb - d.ya) * (d.xc - d.xa);
+}
+
+function _dot(px, py, qx, qy, rx, ry) {
+  return (qx - px) * (rx - px) + (qy - py) * (ry - py);
+}
+
+function _coords_det(d) {
+  return d.xb * d.yc - d.xc * d.yb;
+}
+
+var FITS = [
+  function (d) { return _det(d) !== 0; },
+  function (d) { return _dot(d.xa, d.ya, d.xb, d.yb, d.xc, d.yc) !== 0; },
+  function (d) { return _dot(d.xb, d.yb, d.xa, d.ya, d.xc, d.yc) !== 0; },
+  function (d) { return _dot(d.xc, d.yc, d.xa, d.ya, d.xb, d.yb) !== 0; },
+  function (d) { return d.xb !== 0 && d.yb !== 0; },
+  function (d) { return d.xb + d.xc !== 0 && d.yb + d.yc !== 0; },
+  function (d) { return Math.abs(_coords_det(d)) !== Math.abs(_det(d)); }
+];
+
+function _hcoef(d) {
+  var a = d.xc - d.xb;
+  var b = d.yc - d.yb;
+  var c = -(a * d.xa + b * d.ya);
+  var g = _gcd(_gcd(a, b), c);
+  if (a < 0 || (a === 0 && b < 0)) {
+    g = -g;
+  }
+  return [Math.floor(a / g), Math.floor(b / g), Math.floor(c / g)];
+}
+
+function _hk(d) {
+  var a = d.xc - d.xb;
+  var b = d.yc - d.yb;
+  var c = -(a * d.xa + b * d.ya);
+  var g = _gcd(_gcd(a, b), c);
+  if (a < 0 || (a === 0 && b < 0)) {
+    g = -g;
+  }
+  return g;
+}
+
+function calc(d) {
+  return {
+    xM: F.make(d.xb + d.xc, 2),
+    yM: F.make(d.yb + d.yc, 2),
+    h: _hcoef(d),
+    S: F.make(Math.abs(_det(d)), 2)
+  };
+}
+
+var CALC = { dt: _det };
+
+var TF = {
+  raz_x: function (d) { return F.make(d.xc - d.xb, 2); },
+  raz_y: function (d) { return F.make(d.yc - d.yb, 2); },
+  half_x: function (d) { return d.xb + d.xc; },
+  half_y: function (d) { return d.yb + d.yc; },
+  dir: function (d) {
+    return [d.yc - d.yb, -(d.xc - d.xb),
+      -((d.yc - d.yb) * d.xa - (d.xc - d.xb) * d.ya)];
+  },
+  thru_b: function (d) {
+    return [d.xc - d.xb, d.yc - d.yb,
+      -((d.xc - d.xb) * d.xb + (d.yc - d.yb) * d.yb)];
+  },
+  side: function (d) {
+    return [d.yc - d.yb, -(d.xc - d.xb),
+      -((d.yc - d.yb) * d.xb - (d.xc - d.xb) * d.yb)];
+  },
+  no_half: function (d) { return Math.abs(_det(d)); },
+  no_abs: function (d) { return F.make(-Math.abs(_det(d)), 2); },
+  coords: function (d) {
+    return _coords_det(d) === 0 ? null : F.make(Math.abs(_coords_det(d)), 2);
+  }
+};
+
+function _shift(name, t) {
+  if (t === 0) {
+    return name;
+  }
+  return '(' + name + (t < 0 ? ' + ' : ' - ') + String(Math.abs(t)) + ')';
+}
+
+function _term(coef, name, first) {
+  if (coef === 0) {
+    return '';
+  }
+  var m = Math.abs(coef);
+  var num = (m === 1 && name !== '') ? '' : String(m);
+  var body = num + name;
+  if (first) {
+    return (coef < 0 ? '-' + body : body);
+  }
+  return (coef < 0 ? ' - ' : ' + ') + body;
+}
+
+function _eq_tex(a, b, c) {
+  var parts = [];
+  var s = _term(a, 'x', true);
+  if (s) {
+    parts.push(s);
+  }
+  s = _term(b, 'y', parts.length === 0);
+  if (s) {
+    parts.push(s);
+  }
+  s = _term(c, '', parts.length === 0);
+  if (s) {
+    parts.push(s);
+  }
+  if (!parts.length) {
+    parts.push('0');
+  }
+  return parts.join('') + ' = 0';
+}
+
+function _kterm(coef, body, first) {
+  if (coef === 0) {
+    return '';
+  }
+  var m = Math.abs(coef);
+  var t = (m === 1 ? '' : String(m)) + body;
+  if (first) {
+    return (coef < 0 ? '-' + t : t);
+  }
+  return (coef < 0 ? ' - ' : ' + ') + t;
+}
+
+function _hline1(d) {
+  var a = d.xc - d.xb;
+  var b = d.yc - d.yb;
+  var s = _kterm(a, _shift('x', d.xa), true);
+  return s + _kterm(b, _shift('y', d.ya), s === '') + ' = 0';
+}
+
+function _hline2(d) {
+  var a = d.xc - d.xb;
+  var b = d.yc - d.yb;
+  return _eq_tex(a, b, -(a * d.xa + b * d.ya));
+}
+
+function _hline3(d) {
+  var h = _hcoef(d);
+  return _eq_tex(h[0], h[1], h[2]);
+}
+
+function _k_not1(d) {
+  return _hk(d) !== 1;
+}
+
+function _skobki(d) {
+  return _hline1(d) !== _hline2(d);
+}
+
+function _sline(d) {
+  var p = d.xb - d.xa;
+  var q = d.yb - d.ya;
+  var r = d.xc - d.xa;
+  var s = d.yc - d.ya;
+  var neg = _det(d) < 0 ? ' = \\dfrac{1}{2}\\left|' + F.tex(_det(d)) + '\\right|' : '';
+  return ('S = \\dfrac{1}{2}\\left|' + F.tex(p) + ' \\cdot ' + F.tex_p(s) + ' - '
+    + F.tex_p(q) + ' \\cdot ' + F.tex_p(r) + '\\right|' + neg + ' = \\dfrac{1}{2} \\cdot '
+    + String(Math.abs(_det(d))) + ' = ' + F.tex(F.make(Math.abs(_det(d)), 2)));
+}
+
+var VAL = {
+  bcx: function (d) { return d.xc - d.xb; },
+  bcy: function (d) { return d.yc - d.yb; },
+  abx: function (d) { return d.xb - d.xa; },
+  aby: function (d) { return d.yb - d.ya; },
+  acx: function (d) { return d.xc - d.xa; },
+  acy: function (d) { return d.yc - d.ya; },
+  hk: _hk,
+  hl1: _hline1,
+  hl2: _hline2,
+  hl3: _hline3,
+  sl: _sline
+};
+  // ---- конец формул ----
+
+  var WHENF = {_skobki: _skobki, _k_not1: _k_not1};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT33 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "foci",
+    "module": "mt33",
+    "title": "Фокусы и эксцентриситет",
+    "sub": "эллипс и гипербола: фокусы, директриса",
+    "group": "Аналитическая геометрия"
+  };
+
+  var KINDS = [
+    "ell",
+    "hyp"
+  ];
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "ell": {
+      "ok": true,
+      "oy": false,
+      "m": 9,
+      "n": 25,
+      "s": 225,
+      "a": {
+        "n": 5,
+        "d": 1
+      },
+      "b": {
+        "n": 3,
+        "d": 1
+      },
+      "c": {
+        "n": 4,
+        "d": 1
+      }
+    },
+    "hyp": {
+      "ok": true,
+      "oy": true,
+      "m": 144,
+      "n": 25,
+      "s": 900,
+      "a": {
+        "n": 5,
+        "d": 2
+      },
+      "b": {
+        "n": 6,
+        "d": 1
+      },
+      "c": {
+        "n": 13,
+        "d": 2
+      }
+    }
+  };
+
+  var ASK = [
+    {
+      "key": "c",
+      "kind": "frac",
+      "s": "c",
+      "n": "Расстояние от центра до фокуса"
+    },
+    {
+      "key": "eps",
+      "kind": "frac",
+      "s": "\\varepsilon",
+      "n": "Эксцентриситет"
+    },
+    {
+      "key": "dd",
+      "kind": "frac",
+      "s": "d",
+      "n": "Расстояние от центра до директрисы",
+      "kinds": [
+        "ell"
+      ]
+    },
+    {
+      "key": "kk",
+      "kind": "frac",
+      "s": "k",
+      "n": "Положительный угловой коэффициент асимптоты",
+      "kinds": [
+        "hyp"
+      ]
+    }
+  ];
+
+  var MIDS = [
+    {
+      "key": "a2",
+      "name": "квадрат полуоси a",
+      "tex": "a^2"
+    },
+    {
+      "key": "b2",
+      "name": "квадрат полуоси b",
+      "tex": "b^2"
+    },
+    {
+      "key": "c2",
+      "name": "квадрат расстояния до фокуса",
+      "tex": "c^2"
+    }
+  ];
+
+  var TRAPS = [
+    {
+      "key": "inv",
+      "ask": "eps",
+      "q": "Эксцентриситет эллипса меньше единицы, гиперболы больше единицы. Что на что вы делили?"
+    },
+    {
+      "key": "minor_e",
+      "ask": "eps",
+      "kinds": [
+        "ell"
+      ],
+      "when": "_oy",
+      "q": "На какой оси лежит большая полуось? Сравните знаменатели под $x^2$ и $y^2$."
+    },
+    {
+      "key": "minor_h",
+      "ask": "eps",
+      "kinds": [
+        "hyp"
+      ],
+      "when": "_oy",
+      "q": "Какая полуось у этой гиперболы действительная: та, что в знаменателе слагаемого со знаком плюс, или со знаком минус?"
+    },
+    {
+      "key": "sq",
+      "ask": "c",
+      "q": "Вы нашли $c^2$. Корень извлекли?"
+    },
+    {
+      "key": "dmul",
+      "ask": "dd",
+      "kinds": [
+        "ell"
+      ],
+      "q": "Директриса лежит дальше от центра, чем вершина эллипса. Полуось нужно умножить на $\\varepsilon$ или разделить?"
+    },
+    {
+      "key": "dminor",
+      "ask": "dd",
+      "kinds": [
+        "ell"
+      ],
+      "q": "Расстояние до директрисы считается по большой полуоси. Какая полуось у вас большая?"
+    },
+    {
+      "key": "kinv",
+      "ask": "kk",
+      "kinds": [
+        "hyp"
+      ],
+      "q": "Угловой коэффициент показывает, на сколько меняется $y$ при росте $x$ на единицу. Какая полуось относится к $y$?"
+    },
+    {
+      "key": "ksq",
+      "ask": "kk",
+      "kinds": [
+        "hyp"
+      ],
+      "q": "Угловой коэффициент равен отношению полуосей. Вы взяли сами полуоси или их квадраты?"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "giv"
+    },
+    {
+      "key": "sql"
+    },
+    {
+      "key": "canon"
+    },
+    {
+      "key": "sa"
+    },
+    {
+      "key": "sb"
+    },
+    {
+      "key": "big"
+    },
+    {
+      "key": "bigsq"
+    },
+    {
+      "key": "smallsq"
+    },
+    {
+      "key": "bign"
+    },
+    {
+      "key": "bigv"
+    },
+    {
+      "key": "epsl"
+    },
+    {
+      "key": "ddl"
+    },
+    {
+      "key": "kl"
+    },
+    {
+      "key": "axis"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": {
+      "ell": "Дано уравнение эллипса. Найдите расстояние $c$ от центра до фокуса, эксцентриситет $\\varepsilon$ и расстояние $d$ от центра до директрисы.",
+      "hyp": "Дано уравнение гиперболы. Найдите расстояние $c$ от центра до фокуса, эксцентриситет $\\varepsilon$ и положительный угловой коэффициент $k$ асимптоты."
+    },
+    "given": [
+      "{=giv}"
+    ],
+    "steps": [
+      {
+        "h": "Канонический вид",
+        "lines": [
+          "Делим обе части на ${@s}$. Коэффициент при квадрате координаты переходит в знаменатель:",
+          "$${=sql}$$",
+          "$${=canon}$$",
+          "$$a = {=sa}, \\quad b = {=sb}$$"
+        ],
+        "plan": [
+          {
+            "s": "$$\\dfrac{x^2}{a^2} + \\dfrac{y^2}{b^2} = 1$$",
+            "kinds": [
+              "ell"
+            ]
+          },
+          {
+            "s": "$$\\dfrac{x^2}{a^2} - \\dfrac{y^2}{b^2} = 1 \\quad \\text{или} \\quad \\dfrac{y^2}{b^2} - \\dfrac{x^2}{a^2} = 1$$",
+            "kinds": [
+              "hyp"
+            ]
+          }
+        ],
+        "why": "В каноническом уравнении справа единица, тогда под квадратами координат стоят квадраты полуосей.",
+        "watch": "Здесь $a$ всегда полуось под $x^2$, а $b$ под $y^2$, где бы ни лежали фокусы."
+      },
+      {
+        "h": "Расстояние до фокуса",
+        "kinds": [
+          "ell"
+        ],
+        "lines": [
+          "Большая полуось ${=bign} = {=big}$ лежит на оси ${=axis}$, на этой же оси лежат фокусы.",
+          "$$c = \\sqrt{{=bigsq} - {=smallsq}} = \\sqrt{{=c2}} = {=c}$$"
+        ],
+        "plan": [
+          "$$c^2 = (\\text{большая полуось})^2 - (\\text{малая полуось})^2$$"
+        ],
+        "why": "У эллипса сумма расстояний до фокусов равна большой оси, отсюда квадрат большой полуоси равен квадрату малой полуоси плюс $c^2$.",
+        "watch": "Сравните знаменатели: большая полуось может стоять и под $y^2$."
+      },
+      {
+        "h": "Расстояние до фокуса",
+        "kinds": [
+          "hyp"
+        ],
+        "lines": [
+          "Со знаком плюс входит слагаемое с ${=bigv}$, поэтому действительная полуось ${=bign} = {=big}$, фокусы лежат на оси ${=axis}$.",
+          "$$c = \\sqrt{{=a2} + {=b2}} = \\sqrt{{=c2}} = {=c}$$"
+        ],
+        "plan": [
+          "$$c^2 = a^2 + b^2$$"
+        ],
+        "why": "У гиперболы модуль разности расстояний до фокусов равен действительной оси, отсюда $c^2$ равно сумме квадратов полуосей.",
+        "watch": "У гиперболы квадраты полуосей складываются, а не вычитаются."
+      },
+      {
+        "h": "Эксцентриситет",
+        "lines": [
+          "$${=epsl}$$"
+        ],
+        "plan": [
+          "$$\\varepsilon = \\dfrac{c}{\\text{полуось на оси фокусов}}$$"
+        ],
+        "why": "Эксцентриситет равен отношению $c$ к полуоси, на которой лежат фокусы. У эллипса он показывает, насколько кривая вытянута, у гиперболы насколько широко раскрыты ветви.",
+        "watch": "Делите на полуось той оси, где лежат фокусы."
+      },
+      {
+        "h": "Директриса",
+        "kinds": [
+          "ell"
+        ],
+        "lines": [
+          "$${=ddl}$$"
+        ],
+        "plan": [
+          "$$d = \\dfrac{\\text{большая полуось}}{\\varepsilon}$$"
+        ],
+        "why": "Для любой точки эллипса расстояние до фокуса равно $\\varepsilon$, умноженному на расстояние до соответствующей директрисы.",
+        "watch": "Так как $\\varepsilon < 1$, директриса лежит дальше от центра, чем вершина."
+      },
+      {
+        "h": "Асимптоты",
+        "kinds": [
+          "hyp"
+        ],
+        "lines": [
+          "$$y = \\pm\\dfrac{b}{a}\\,x$$",
+          "$${=kl}$$"
+        ],
+        "plan": [
+          "$$y = \\pm\\dfrac{b}{a}\\,x$$"
+        ],
+        "why": "При больших по модулю $x$ единица справа почти не влияет, и уравнение приближается к паре прямых.",
+        "watch": "В числителе полуось под $y^2$, в знаменателе под $x^2$, при любом расположении фокусов."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var KS = [];
+
+var KINDS = ['ell', 'hyp'];
+
+var TR = {
+  ell: [[3, 4, 5], [5, 12, 13]],
+  hyp: [[3, 4, 5], [5, 12, 13], [8, 15, 17]]
+};
+
+var SC = [[1, 2], [1, 1], [3, 2], [2, 1]];
+
+function _gcd(u, v) {
+  var a = Math.abs(u);
+  var b = Math.abs(v);
+  while (b) {
+    var t = b;
+    b = a % b;
+    a = t;
+  }
+  return a;
+}
+
+function rawGen(R, kind) {
+  var tr = R.pick(TR[kind]);
+  var sc = R.pick(SC);
+  var sw = R.chance(0.5);
+  var oy = R.chance(0.5);
+  var g = R.int(1, 3);
+  var p = tr[0];
+  var q = tr[1];
+  var r = tr[2];
+  var big, small, lc, la, lb;
+  if (kind === 'ell') {
+    big = r;
+    small = sw ? p : q;
+    lc = sw ? q : p;
+    la = oy ? small : big;
+    lb = oy ? big : small;
+  } else {
+    la = sw ? p : q;
+    lb = sw ? q : p;
+    lc = r;
+  }
+  var kn = sc[0];
+  var kd = sc[1];
+  var m = lb * lb * kd * kd;
+  var n = la * la * kd * kd;
+  var s = la * la * lb * lb * kn * kn;
+  var h = _gcd(_gcd(m, n), s);
+  m = Math.floor(m / h) * g;
+  n = Math.floor(n / h) * g;
+  s = Math.floor(s / h) * g;
+  var ok = m <= 300 && n <= 300 && s <= 4500;
+  return {
+    ok: ok, oy: oy, m: m, n: n, s: s,
+    a: F.make(la * kn, kd), b: F.make(lb * kn, kd), c: F.make(lc * kn, kd)
+  };
+}
+
+var FITS = [
+  function (d) { return d.ok; }
+];
+
+function _big(d) {
+  if (d.kind === 'ell') {
+    return F.cmp(d.b, d.a) > 0 ? d.b : d.a;
+  }
+  return d.oy ? d.b : d.a;
+}
+
+function _small(d) {
+  return F.eq(_big(d), d.b) ? d.a : d.b;
+}
+
+function _eps(d) {
+  return F.div(d.c, _big(d));
+}
+
+function calc(d) {
+  if (d.kind === 'ell') {
+    return { c: d.c, eps: _eps(d), dd: F.div(_big(d), _eps(d)) };
+  }
+  return { c: d.c, eps: _eps(d), kk: F.div(d.b, d.a) };
+}
+
+function _giv(d) {
+  if (d.kind === 'ell') {
+    return F.lin([d.m, d.n], ['x^2', 'y^2']) + ' = ' + String(d.s);
+  }
+  if (d.oy) {
+    return F.lin([d.n, -d.m], ['y^2', 'x^2']) + ' = ' + String(d.s);
+  }
+  return F.lin([d.m, -d.n], ['x^2', 'y^2']) + ' = ' + String(d.s);
+}
+
+function _inl(v) {
+  if (F.is_int(v)) {
+    return F.tex(v);
+  }
+  return String(v.n) + '/' + String(v.d);
+}
+
+function _canon(d) {
+  var xa = '\\dfrac{x^2}{' + _inl(F.mul(d.a, d.a)) + '}';
+  var yb = '\\dfrac{y^2}{' + _inl(F.mul(d.b, d.b)) + '}';
+  if (d.kind === 'ell') {
+    return xa + ' + ' + yb + ' = 1';
+  }
+  if (d.oy) {
+    return yb + ' - ' + xa + ' = 1';
+  }
+  return xa + ' - ' + yb + ' = 1';
+}
+
+function _ratio(head, p, q) {
+  var r = F.div(p, q);
+  if (F.is_int(p) && F.is_int(q)) {
+    if (_gcd(p.n, q.n) === 1) {
+      return head + ' = ' + F.tex(r);
+    }
+    return head + ' = \\dfrac{' + F.tex(p) + '}{' + F.tex(q) + '} = ' + F.tex(r);
+  }
+  return head + ' = ' + F.tex(p) + ' : ' + F.tex(q) + ' = ' + F.tex(r);
+}
+
+function _bign(d) {
+  return F.eq(_big(d), d.b) ? 'b' : 'a';
+}
+
+function _eps_line(d) {
+  return _ratio('\\varepsilon = \\dfrac{c}{' + _bign(d) + '}', d.c, _big(d));
+}
+
+function _d_line(d) {
+  return _ratio('d = \\dfrac{' + _bign(d) + '}{\\varepsilon}', _big(d), _eps(d));
+}
+
+function _k_line(d) {
+  return _ratio('k = \\dfrac{b}{a}', d.b, d.a);
+}
+
+function _sq_line(d) {
+  var s = F.make(d.s);
+  return _ratio('a^2', s, F.make(d.m)) + ', \\quad ' + _ratio('b^2', s, F.make(d.n));
+}
+
+function _oy(d) {
+  return d.kind === 'hyp' ? d.oy : F.cmp(d.b, d.a) > 0;
+}
+
+function _ox(d) {
+  return !_oy(d);
+}
+
+var VAL = {
+  giv: _giv,
+  sql: _sq_line,
+  canon: _canon,
+  sa: function (d) { return d.a; },
+  sb: function (d) { return d.b; },
+  big: _big,
+  bigsq: function (d) { return F.mul(_big(d), _big(d)); },
+  smallsq: function (d) { return F.mul(_small(d), _small(d)); },
+  bign: _bign,
+  bigv: function (d) { return F.eq(_big(d), d.b) ? 'y^2' : 'x^2'; },
+  epsl: _eps_line,
+  ddl: _d_line,
+  kl: _k_line,
+  axis: function (d) { return _oy(d) ? 'Oy' : 'Ox'; }
+};
+
+var CALC = {
+  a2: function (d) { return F.mul(d.a, d.a); },
+  b2: function (d) { return F.mul(d.b, d.b); },
+  c2: function (d) { return F.mul(d.c, d.c); }
+};
+
+var TF = {
+  inv: function (d) { return F.div(_big(d), d.c); },
+  minor_e: function (d) { return F.div(d.c, d.a); },
+  minor_h: function (d) { return F.div(d.c, d.a); },
+  sq: function (d) { return F.mul(d.c, d.c); },
+  dmul: function (d) { return F.mul(_big(d), _eps(d)); },
+  dminor: function (d) { return F.div(_small(d), _eps(d)); },
+  kinv: function (d) { return F.div(d.a, d.b); },
+  ksq: function (d) { return F.div(F.mul(d.b, d.b), F.mul(d.a, d.a)); }
+};
+  // ---- конец формул ----
+
+  var WHENF = {_oy: _oy};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./mfrac.js'));
+  else root.VuzMT35 = factory(root.VuzFrac);
+})(typeof self !== 'undefined' ? self : this, function (MF) {
+  'use strict';
+
+  // ---- F: mfrac.js плюс lin, sysTex, augTex (из mt3.js) и имена как в flib.py ----
+  // @@F-NACHALO
+  var F = (function (M) {
+    var out = {};
+    var ks = Object.keys(M);
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = M[ks[i]];
+    function fr(v) { return (typeof v === 'number') ? M.from(v) : v; }
+    out.lin = function (coefs, vars) {
+      var s = '';
+      for (var i = 0; i < coefs.length; i++) {
+        var c = fr(coefs[i]);
+        if (M.isZero(c)) continue;
+        var neg = M.sign(c) < 0;
+        var m = M.abs(c);
+        var cs = M.eq(m, M.from(1)) ? '' : M.tex(m);
+        if (s === '') s = (neg ? '-' : '') + cs + vars[i];
+        else s += (neg ? ' - ' : ' + ') + cs + vars[i];
+      }
+      return s === '' ? '0' : s;
+    };
+    out.sysTex = function (A, b, vars) {
+      var rows = [];
+      for (var i = 0; i < A.length; i++) rows.push(out.lin(A[i], vars) + ' = ' + M.tex(fr(b[i])));
+      return '\\begin{cases} ' + rows.join(' \\\\ ') + ' \\end{cases}';
+    };
+    out.augTex = function (A, b) {
+      var n = A[0].length;
+      var rs = '';
+      for (var k = 0; k < n; k++) rs += 'r';
+      var rows = [];
+      for (var i = 0; i < A.length; i++) {
+        var cells = [];
+        for (var j = 0; j < n; j++) cells.push(M.tex(fr(A[i][j])));
+        cells.push(M.tex(fr(b[i])));
+        rows.push(cells.join(' & '));
+      }
+      return '\\left(\\begin{array}{' + rs + '|r} ' + rows.join(' \\\\ ') + ' \\end{array}\\right)';
+    };
+    // имена flib.py (карточка) -> mfrac.js
+    out.frm = M.from;
+    out.tex_p = M.texP;
+    out.abs_ = M.abs;
+    out.str_ = M.str;
+    out.m_t = M.mT;
+    out.is_zero = M.isZero;
+    out.is_int = M.isInt;
+    out.to_num = M.toNum;
+    out.prod_tex = M.prodTex;
+    out.sum_tex = M.sumTex;
+    out.sys_tex = out.sysTex;
+    out.aug_tex = out.augTex;
+    return out;
+  })(MF);
+  // @@F-KONEC
+
+  var META = {
+    "id": "linepl",
+    "module": "mt35",
+    "title": "Прямая и плоскость",
+    "sub": "точка пересечения и угол",
+    "group": "Аналитическая геометрия"
+  };
+
+  var KINDS = null;
+
+  var RULES = "math";
+
+  var FALLBACK = {
+    "x1": 0,
+    "y1": 3,
+    "z1": -1,
+    "l": 1,
+    "m": -2,
+    "p": 2,
+    "A": 2,
+    "B": 1,
+    "C": -1,
+    "D": -2,
+    "t0": 1,
+    "px": 1,
+    "py": 1,
+    "pz": 1
+  };
+
+  var ASK = [
+    {
+      "key": "px",
+      "kind": "frac",
+      "s": "x_0",
+      "n": "Абсцисса точки пересечения x₀"
+    },
+    {
+      "key": "py",
+      "kind": "frac",
+      "s": "y_0",
+      "n": "Ордината точки пересечения y₀"
+    },
+    {
+      "key": "pz",
+      "kind": "frac",
+      "s": "z_0",
+      "n": "Аппликата точки пересечения z₀"
+    },
+    {
+      "key": "phi",
+      "kind": "num",
+      "s": "\\varphi",
+      "n": "Угол между прямой и плоскостью, градусы",
+      "unit": "°",
+      "after": {
+        "digits": 1
+      }
+    }
+  ];
+
+  var MIDS = [
+    {
+      "key": "ns",
+      "name": "скалярное произведение нормали и направляющего вектора",
+      "tex": "\\vec n \\cdot \\vec s"
+    },
+    {
+      "key": "val",
+      "name": "левая часть уравнения плоскости в точке M₁",
+      "tex": "A x_1 + B y_1 + C z_1 + D"
+    },
+    {
+      "key": "t",
+      "name": "параметр точки пересечения",
+      "tex": "t"
+    },
+    {
+      "key": "nn",
+      "name": "квадрат длины нормального вектора",
+      "tex": "|\\vec n|^2"
+    },
+    {
+      "key": "ss",
+      "name": "квадрат длины направляющего вектора",
+      "tex": "|\\vec s|^2"
+    }
+  ];
+
+  var TRAPS = [
+    {
+      "key": "tx",
+      "ask": "px",
+      "q": "Проверьте знак $t$: подставьте найденную точку в уравнение плоскости."
+    },
+    {
+      "key": "ty",
+      "ask": "py",
+      "q": "Проверьте знак $t$: подставьте найденную точку в уравнение плоскости."
+    },
+    {
+      "key": "tz",
+      "ask": "pz",
+      "q": "Проверьте знак $t$: подставьте найденную точку в уравнение плоскости."
+    },
+    {
+      "key": "mx",
+      "ask": "px",
+      "q": "С каким знаком координаты точки $M_1$ стоят в числителях канонических уравнений?"
+    },
+    {
+      "key": "my",
+      "ask": "py",
+      "q": "С каким знаком координаты точки $M_1$ стоят в числителях канонических уравнений?"
+    },
+    {
+      "key": "mz",
+      "ask": "pz",
+      "q": "С каким знаком координаты точки $M_1$ стоят в числителях канонических уравнений?"
+    },
+    {
+      "key": "cos",
+      "ask": "phi",
+      "q": "Вы нашли угол между прямой и нормалью к плоскости. Как он связан с углом между прямой и плоскостью?"
+    },
+    {
+      "key": "sq",
+      "ask": "phi",
+      "q": "Что стоит в знаменателе: произведение длин векторов или произведение их квадратов?"
+    },
+    {
+      "key": "rad",
+      "ask": "phi",
+      "q": "В каких единицах записан угол? Ответ нужен в градусах."
+    },
+    {
+      "key": "neg",
+      "ask": "phi",
+      "q": "Может ли угол между прямой и плоскостью быть отрицательным?",
+      "when": "_ns_neg"
+    }
+  ];
+
+  var VALS = [
+    {
+      "key": "canon"
+    },
+    {
+      "key": "plane"
+    },
+    {
+      "key": "xt"
+    },
+    {
+      "key": "yt"
+    },
+    {
+      "key": "zt"
+    },
+    {
+      "key": "subst"
+    },
+    {
+      "key": "tlin"
+    },
+    {
+      "key": "cx"
+    },
+    {
+      "key": "cy"
+    },
+    {
+      "key": "cz"
+    },
+    {
+      "key": "dotl"
+    },
+    {
+      "key": "nl"
+    },
+    {
+      "key": "sl"
+    },
+    {
+      "key": "ans"
+    },
+    {
+      "key": "sinv"
+    },
+    {
+      "key": "phiv"
+    }
+  ];
+
+  var TEXTS = {
+    "uslovie": "Найдите точку пересечения прямой $L$ с плоскостью $\\pi$ и угол между ними (в градусах, с точностью до $0{,}1^\\circ$).",
+    "given": [
+      "L: \\ {=canon}",
+      "\\pi: \\ {=plane}"
+    ],
+    "steps": [
+      {
+        "h": "Параметрические уравнения",
+        "lines": [
+          "$$M_1({@x1}; {@y1}; {@z1}), \\quad \\vec s = ({@l}; {@m}; {@p})$$",
+          "$$x = {=xt}, \\quad y = {=yt}, \\quad z = {=zt}$$"
+        ],
+        "plan": [
+          "$$x = x_1 + l t, \\quad y = y_1 + m t, \\quad z = z_1 + p t$$"
+        ],
+        "why": "Каждому значению $t$ соответствует одна точка прямой.",
+        "watch": "Координаты точки $M_1$ стоят в числителях со знаком минус: $x - 2$ означает $x_1 = 2$."
+      },
+      {
+        "h": "Подстановка в плоскость",
+        "lines": [
+          "$${=subst} = 0$$",
+          "$${=tlin} = 0$$",
+          "$$t = {=t}$$"
+        ],
+        "plan": [
+          "Подставьте $x$, $y$, $z$ в уравнение плоскости и найдите $t$."
+        ],
+        "watch": "Раскрывая скобки, соберите отдельно слагаемые с $t$ и числа."
+      },
+      {
+        "h": "Точка пересечения",
+        "lines": [
+          "$$x_0 = {=cx}$$",
+          "$$y_0 = {=cy}$$",
+          "$$z_0 = {=cz}$$"
+        ],
+        "plan": [
+          "Подставьте найденное $t$ в параметрические уравнения."
+        ],
+        "why": "Точка пересечения лежит и на прямой, и на плоскости."
+      },
+      {
+        "h": "Угол между прямой и плоскостью",
+        "lines": [
+          "$$\\vec n = ({@A}; {@B}; {@C})$$",
+          "$$\\vec n \\cdot \\vec s = {=dotl} = {=ns}$$",
+          "$$|\\vec n| = {=nl}, \\quad |\\vec s| = {=sl}$$",
+          "$$\\sin\\varphi = \\dfrac{|\\vec n \\cdot \\vec s|}{|\\vec n| \\cdot |\\vec s|} = \\dfrac{{=ans}}{{=nl} \\cdot {=sl}} \\approx {=sinv}$$",
+          "$$\\varphi \\approx {=phiv}^\\circ$$"
+        ],
+        "plan": [
+          "$$\\sin\\varphi = \\dfrac{|\\vec n \\cdot \\vec s|}{|\\vec n| \\cdot |\\vec s|}$$"
+        ],
+        "why": "Угол между прямой и плоскостью дополняет до $90^\\circ$ угол между прямой и нормалью, поэтому в формуле синус, а не косинус.",
+        "watch": "В числителе модуль: угол между прямой и плоскостью лежит от $0^\\circ$ до $90^\\circ$."
+      }
+    ]
+  };
+
+  // ---- формулы (из файла формул) ----
+var NZ4 = [-4, -3, -2, -1, 1, 2, 3, 4];
+var TS = [-3, -2, -1, 1, 2, 3];
+
+function rawGen(R) {
+  var px = R.int(-4, 4);
+  var py = R.int(-4, 4);
+  var pz = R.int(-4, 4);
+  var t0 = R.pick(TS);
+  var l = R.pick(NZ4);
+  var m = R.pick(NZ4);
+  var p = R.pick(NZ4);
+  var A = R.int(-4, 4);
+  var B = R.int(-4, 4);
+  var C = R.int(-4, 4);
+  var D = -(A * px + B * py + C * pz);
+  return {
+    x1: px - t0 * l, y1: py - t0 * m, z1: pz - t0 * p,
+    l: l, m: m, p: p,
+    A: A, B: B, C: C, D: D,
+    t0: t0, px: px, py: py, pz: pz
+  };
+}
+
+function _ns(d) {
+  return d.A * d.l + d.B * d.m + d.C * d.p;
+}
+
+function _nn(d) {
+  return d.A * d.A + d.B * d.B + d.C * d.C;
+}
+
+function _ss(d) {
+  return d.l * d.l + d.m * d.m + d.p * d.p;
+}
+
+function _val(d) {
+  return d.A * d.x1 + d.B * d.y1 + d.C * d.z1 + d.D;
+}
+
+function _r6(x) {
+  return Math.floor(x * 1000000 + 0.5) / 1000000;
+}
+
+function _deg(x) {
+  return x * 180 / Math.PI;
+}
+
+function _sin(d) {
+  return Math.abs(_ns(d)) / Math.sqrt(_nn(d) * _ss(d));
+}
+
+function _phi(d) {
+  return _r6(_deg(Math.asin(_sin(d))));
+}
+
+function _phi_cos(d) {
+  return _r6(_deg(Math.acos(_sin(d))));
+}
+
+function _phi_sq(d) {
+  return _r6(_deg(Math.asin(Math.abs(_ns(d)) / (_nn(d) * _ss(d)))));
+}
+
+function _phi_rad(d) {
+  return _r6(Math.asin(_sin(d)));
+}
+
+function _fit_box(d) {
+  return Math.abs(d.x1) <= 9 && Math.abs(d.y1) <= 9 && Math.abs(d.z1) <= 9;
+}
+
+function _fit_plane(d) {
+  var k = 0;
+  if (d.A !== 0) {
+    k = k + 1;
+  }
+  if (d.B !== 0) {
+    k = k + 1;
+  }
+  if (d.C !== 0) {
+    k = k + 1;
+  }
+  return k >= 2 && Math.abs(d.D) <= 30;
+}
+
+function _gcd(u, v) {
+  var a = Math.abs(u);
+  var b = Math.abs(v);
+  while (b !== 0) {
+    var t = b;
+    b = a % b;
+    a = t;
+  }
+  return a;
+}
+
+function _fit_prim(d) {
+  return _gcd(_gcd(d.A, d.B), _gcd(d.C, d.D)) === 1;
+}
+
+function _fit_cross(d) {
+  if (_ns(d) === 0) {
+    return false;
+  }
+  var c1 = d.B * d.p - d.C * d.m;
+  var c2 = d.C * d.l - d.A * d.p;
+  var c3 = d.A * d.m - d.B * d.l;
+  return c1 !== 0 || c2 !== 0 || c3 !== 0;
+}
+
+function _fit_angle(d) {
+  var f = _phi(d);
+  return f >= 5 && f <= 85 && Math.abs(f - 45) >= 2;
+}
+
+function _fit_traps(d) {
+  var f = _phi(d);
+  if (Math.abs(_phi_sq(d) - f) <= 0.5 || Math.abs(_phi_rad(d) - f) <= 0.5) {
+    return false;
+  }
+  return Math.abs(_phi_sq(d) - _phi_rad(d)) > 0.25;
+}
+
+function _fit_mtrap(d) {
+  return (!F.eq(_trap_m(d, 0), F.frm(d.px)) && !F.eq(_trap_m(d, 1), F.frm(d.py))
+          && !F.eq(_trap_m(d, 2), F.frm(d.pz)));
+}
+
+var FITS = [_fit_box, _fit_plane, _fit_prim, _fit_cross, _fit_angle, _fit_traps, _fit_mtrap];
+
+function calc(d) {
+  return { px: d.px, py: d.py, pz: d.pz, phi: _phi(d) };
+}
+
+function _lsum(coefs, names) {
+  var out = '';
+  for (var i = 0; i < coefs.length; i++) {
+    var c = F.frm(coefs[i]);
+    if (F.is_zero(c)) {
+      continue;
+    }
+    var neg = F.sign(c) < 0;
+    var a = F.abs_(c);
+    var nm = names[i];
+    var body;
+    if (nm === '') {
+      body = F.tex(a);
+    } else if (F.eq(a, F.frm(1))) {
+      body = nm;
+    } else {
+      body = F.tex(a) + nm;
+    }
+    if (out === '') {
+      out = neg ? ('-' + body) : body;
+    } else {
+      out = out + (neg ? ' - ' : ' + ') + body;
+    }
+  }
+  if (out === '') {
+    return '0';
+  }
+  return out;
+}
+
+function _shift(name, t) {
+  if (t === 0) {
+    return name;
+  }
+  return name + (t < 0 ? ' + ' : ' - ') + String(Math.abs(t));
+}
+
+function _canon(d) {
+  return '\\dfrac{' + _shift('x', d.x1) + '}{' + String(d.l) + '} = \\dfrac{'
+       + _shift('y', d.y1) + '}{' + String(d.m) + '} = \\dfrac{'
+       + _shift('z', d.z1) + '}{' + String(d.p) + '}';
+}
+
+function _subst(d) {
+  var out = '';
+  var trip = [[d.A, d.x1, d.l], [d.B, d.y1, d.m], [d.C, d.z1, d.p]];
+  for (var i = 0; i < 3; i++) {
+    var k = trip[i][0];
+    if (k === 0) {
+      continue;
+    }
+    var c0 = trip[i][1];
+    var c1 = trip[i][2];
+    var body = _lsum([c0, c1], ['', 't']);
+    if (c0 !== 0 || (c1 < 0 && !(out === '' && k === 1))) {
+      body = '(' + body + ')';
+      if (Math.abs(k) !== 1) {
+        body = String(Math.abs(k)) + body;
+      }
+    } else if (Math.abs(k) !== 1) {
+      body = String(Math.abs(k)) + (c1 === 1 ? '' : ' \\cdot ') + body;
+    }
+    if (out === '') {
+      out = k < 0 ? ('-' + body) : body;
+    } else {
+      out = out + (k < 0 ? ' - ' : ' + ') + body;
+    }
+  }
+  if (d.D !== 0) {
+    out = out + (d.D < 0 ? ' - ' : ' + ') + String(Math.abs(d.D));
+  }
+  return out;
+}
+
+function _root(q) {
+  var r = Math.floor(Math.sqrt(q) + 0.5);
+  if (r * r === q) {
+    return String(r);
+  }
+  return '\\sqrt{' + String(q) + '}';
+}
+
+function _dec(x, k) {
+  var q = 1;
+  for (var i = 0; i < k; i++) {
+    q = q * 10;
+  }
+  var v = Math.floor(x * q + 0.5);
+  var ip = Math.floor(v / q);
+  var fp = String(v - ip * q);
+  while (fp.length < k) {
+    fp = '0' + fp;
+  }
+  return String(ip) + '{,}' + fp;
+}
+
+function _coord(d, x1, l, res) {
+  return F.tex(x1) + ' + ' + F.tex_p(l) + ' \\cdot ' + F.tex_p(d.t0) + ' = ' + F.tex(res);
+}
+
+function _trap_t(d, c1, c) {
+  return c1 - d.t0 * c;
+}
+
+function _trap_m(d, i) {
+  var q = [-d.x1, -d.y1, -d.z1];
+  var s = [d.l, d.m, d.p];
+  var v = d.A * q[0] + d.B * q[1] + d.C * q[2] + d.D;
+  var t = F.div(-v, _ns(d));
+  return F.add(q[i], F.mul(t, s[i]));
+}
+
+function _ns_neg(d) {
+  return _ns(d) < 0;
+}
+
+var VAL = {
+  canon: function (d) { return _canon(d); },
+  plane: function (d) { return _lsum([d.A, d.B, d.C, d.D], ['x', 'y', 'z', '']) + ' = 0'; },
+  xt: function (d) { return _lsum([d.x1, d.l], ['', 't']); },
+  yt: function (d) { return _lsum([d.y1, d.m], ['', 't']); },
+  zt: function (d) { return _lsum([d.z1, d.p], ['', 't']); },
+  subst: function (d) { return _subst(d); },
+  tlin: function (d) { return _lsum([_ns(d), _val(d)], ['t', '']); },
+  cx: function (d) { return _coord(d, d.x1, d.l, d.px); },
+  cy: function (d) { return _coord(d, d.y1, d.m, d.py); },
+  cz: function (d) { return _coord(d, d.z1, d.p, d.pz); },
+  dotl: function (d) {
+    return F.prod_tex([d.A, d.l]) + ' + ' + F.prod_tex([d.B, d.m]) + ' + ' + F.prod_tex([d.C, d.p]);
+  },
+  nl: function (d) { return _root(_nn(d)); },
+  sl: function (d) { return _root(_ss(d)); },
+  ans: function (d) { return Math.abs(_ns(d)); },
+  sinv: function (d) { return _dec(_sin(d), 4); },
+  phiv: function (d) { return _dec(_phi(d), 1); }
+};
+
+var CALC = {
+  ns: _ns,
+  val: _val,
+  t: function (d) { return d.t0; },
+  nn: _nn,
+  ss: _ss
+};
+
+var TF = {
+  tx: function (d) { return _trap_t(d, d.x1, d.l); },
+  ty: function (d) { return _trap_t(d, d.y1, d.m); },
+  tz: function (d) { return _trap_t(d, d.z1, d.p); },
+  mx: function (d) { return _trap_m(d, 0); },
+  my: function (d) { return _trap_m(d, 1); },
+  mz: function (d) { return _trap_m(d, 2); },
+  cos: _phi_cos,
+  sq: _phi_sq,
+  rad: _phi_rad,
+  neg: function (d) { return -_phi(d); }
+};
+  // ---- конец формул ----
+
+  var WHENF = {_ns_neg: _ns_neg};
+
+  // ---- общая часть режима math (KARTOCHKA_math.md), как kartref.py ----
+  var MAX_TRIES = 200;
+  var PLACE_RE = /\{([@=])([A-Za-z_][A-Za-z0-9_]*)(?:\|([pvb]))?\}/g;
+  var SKIP_ASK = { key: 1, kind: 1, kinds: 1, when: 1, after: 1 };
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+
+  function copy(o) {
+    var out = {};
+    var ks = Object.keys(o || {});
+    for (var i = 0; i < ks.length; i++) out[ks[i]] = o[ks[i]];
+    return out;
+  }
+
+  // элемент есть у набора: kinds и when
+  function keep(row, d) {
+    if (!isObj(row)) return true;
+    if (Array.isArray(row.kinds) && row.kinds.length && row.kinds.indexOf(d.kind) < 0) return false;
+    if (row.when === null || row.when === undefined) return true;
+    return !!WHENF[row.when](d);
+  }
+
+  function norm(kind, x) {
+    if (kind === 'frac') return F.from(x);
+    if (kind === 'num') return x;
+    if (kind === 'matrix') return x.map(function (r) { return r.map(function (c) { return F.from(c); }); });
+    if (kind === 'coef') return x.map(function (c) { return F.from(c); });
+    if (kind === 'choice') return x;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function shapeEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i].length !== b[i].length) return false;
+    return true;
+  }
+
+  function sama(kind, x, y) {
+    if (kind === 'frac') return F.eq(x, y);
+    if (kind === 'num') return x === y;
+    if (kind === 'matrix') return shapeEq(x, y) && F.meq(x, y);
+    if (kind === 'coef') {
+      if (x.length !== y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        for (var j = 0; j < x.length; j++) {
+          if (!F.eq(F.mul(x[i], y[j]), F.mul(x[j], y[i]))) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === 'choice') return x === y;
+    throw new Error('вид поля ' + kind + ' не поддержан');
+  }
+
+  function fitsOk(d) {
+    for (var i = 0; i < FITS.length; i++) {
+      try { if (!FITS[i](d)) return false; } catch (e) { return false; }
+    }
+    return true;
+  }
+
+  // поля ответа и список {key, kind, v}
+  function makeAsk(d, ans) {
+    var out = [], keys = [];
+    for (var i = 0; i < ASK.length; i++) {
+      var row = ASK[i];
+      if (!keep(row, d)) continue;
+      var v = norm(row.kind, ans[row.key]);
+      var f = { kind: row.kind };
+      var ks = Object.keys(row);
+      for (var j = 0; j < ks.length; j++) if (!own(SKIP_ASK, ks[j])) f[ks[j]] = row[ks[j]];
+      f.v = v;
+      if (isObj(row.after)) {
+        var ka = Object.keys(row.after);
+        for (var k = 0; k < ka.length; k++) f[ka[k]] = row.after[ka[k]];
+      }
+      out.push(f);
+      keys.push({ key: row.key, kind: row.kind, v: v });
+    }
+    return { ask: out, keys: keys };
+  }
+
+  function makeTraps(d, keys) {
+    var out = [], used = {};
+    for (var i = 0; i < TRAPS.length; i++) {
+      var row = TRAPS[i];
+      if (!keep(row, d)) continue;
+      var ai = -1;
+      for (var j = 0; j < keys.length; j++) if (keys[j].key === row.ask) ai = j;
+      if (ai < 0) continue;
+      var kind = keys[ai].kind, av = keys[ai].v;
+      var t;
+      try { t = TF[row.key](d); } catch (e) { continue; }
+      if (t === null || t === undefined) continue;
+      t = norm(kind, t);
+      if (kind === 'matrix' && !shapeEq(t, av)) continue;
+      if (sama(kind, t, av)) continue;
+      if (!used[ai]) used[ai] = [];
+      var dup = false;
+      for (var u = 0; u < used[ai].length; u++) if (sama(kind, t, used[ai][u])) { dup = true; break; }
+      if (dup) continue;
+      used[ai].push(t);
+      out.push({ a: ai, v: t, q: row.q });
+    }
+    return out;
+  }
+
+  function makeMids(d, keys) {
+    var out = [], taken = [];
+    for (var i = 0; i < MIDS.length; i++) {
+      var row = MIDS[i];
+      if (!keep(row, d)) continue;
+      var v;
+      try { v = CALC[row.key](d); } catch (e) { continue; }
+      if (v === null || v === undefined) continue;
+      v = F.from(v);
+      var clash = false;
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j].kind === 'frac' && F.eq(v, keys[j].v)) clash = true;
+        else if (keys[j].kind === 'num' && F.toNum(v) === keys[j].v) clash = true;
+      }
+      if (!clash) for (var u = 0; u < taken.length; u++) if (F.eq(v, taken[u])) { clash = true; break; }
+      if (clash) continue;
+      taken.push(v);
+      out.push({ name: row.name, tex: row.tex, v: v });
+    }
+    return out;
+  }
+
+  function values(d, keys) {
+    var ask = {}, mids = {}, vals = {}, i;
+    for (i = 0; i < keys.length; i++) ask[keys[i].key] = keys[i];
+    for (i = 0; i < MIDS.length; i++) {
+      try { mids[MIDS[i].key] = CALC[MIDS[i].key](d); } catch (e) { mids[MIDS[i].key] = null; }
+    }
+    for (i = 0; i < VALS.length; i++) {
+      try { vals[VALS[i].key] = VAL[VALS[i].key](d); } catch (e) { vals[VALS[i].key] = null; }
+    }
+    return { ask: ask, mids: mids, vals: vals };
+  }
+
+  function placeText(v, br, what) {
+    if (typeof v === 'string') return v;
+    if (v === null || v === undefined || typeof v === 'boolean') throw new Error('место ' + what + ': значение ' + v);
+    if (typeof v === 'number' || (isObj(v) && own(v, 'n'))) return br === 'p' ? F.texP(v) : F.tex(v);
+    if (Array.isArray(v) && v.length && v.every(function (r) { return Array.isArray(r); })) return F.mtex(v, br || 'p');
+    throw new Error('место ' + what + ': значение нельзя вставить');
+  }
+
+  function substFn(d, V) {
+    function one(m, eq, key, br) {
+      if (eq === '@') {
+        if (!own(d, key) || key === 'kind') throw new Error('место ' + m + ': нет данного');
+        return placeText(d[key], br, m);
+      }
+      if (own(V.ask, key)) {
+        var kind = V.ask[key].kind;
+        if (kind !== 'frac' && kind !== 'matrix') throw new Error('место ' + m + ': ответ вида ' + kind + ' в место ставить нельзя');
+        return placeText(V.ask[key].v, br, m);
+      }
+      if (own(V.mids, key)) return placeText(V.mids[key], br, m);
+      if (own(V.vals, key)) return placeText(V.vals[key], br, m);
+      throw new Error('место ' + m + ': нет такого имени');
+    }
+    return function (s) {
+      if (typeof s !== 'string') return s;
+      return s.replace(PLACE_RE, one);
+    };
+  }
+
+  function line(s, subst) {
+    if (s.length >= 4 && s.indexOf('$$') === 0 && s.slice(-2) === '$$') return { m: subst(s.slice(2, -2)) };
+    return { t: subst(s) };
+  }
+
+  function lines(lst, d, vals, subst) {
+    var out = [];
+    lst = lst || [];
+    for (var i = 0; i < lst.length; i++) {
+      var el = lst[i];
+      if (typeof el === 'string') { out.push(line(el, subst)); continue; }
+      if (!isObj(el)) throw new Error('строка шага не строка и не объект');
+      if (!keep(el, d)) continue;
+      if (own(el, 'each')) {
+        var many = vals[el.each];
+        if (!Array.isArray(many)) throw new Error('each=' + el.each + ': VAL не список строк');
+        for (var j = 0; j < many.length; j++) out.push(line(many[j], subst));
+        continue;
+      }
+      out.push(line(el.s, subst));
+    }
+    return out;
+  }
+
+  function byKind(x, d) {
+    if (isObj(x)) return x[d.kind];
+    return x;
+  }
+
+  function makeSteps(d, vals, subst) {
+    var out = [];
+    var st = TEXTS.steps || [];
+    for (var i = 0; i < st.length; i++) {
+      if (!keep(st[i], d)) continue;
+      var o = {};
+      var ks = Object.keys(st[i]);
+      for (var j = 0; j < ks.length; j++) {
+        var k = ks[j];
+        if (k === 'kinds' || k === 'when') continue;
+        if (k === 'lines' || k === 'plan') o[k] = lines(st[i][k], d, vals, subst);
+        else o[k] = subst(st[i][k]);
+      }
+      out.push(o);
+    }
+    return out;
+  }
+
+  function variant(d) {
+    var ans = calc(d);
+    var A = makeAsk(d, ans);
+    var traps = makeTraps(d, A.keys);
+    var mids = makeMids(d, A.keys);
+    var V = values(d, A.keys);
+    var subst = substFn(d, V);
+    var text = subst(byKind(TEXTS.uslovie, d) || '');
+    var g = byKind(TEXTS.given || [], d) || [];
+    var given = [];
+    for (var i = 0; i < g.length; i++) given.push(subst(g[i]));
+    for (var t = 0; t < traps.length; t++) traps[t].q = subst(traps[t].q);
+    var steps = makeSteps(d, V.vals, subst);
+    return { text: text, given: given, ask: A.ask, steps: steps, traps: traps, mids: mids };
+  }
+
+  function gen(R) {
+    var kind = KINDS ? R.pick(KINDS) : null;
+    var d = null;
+    for (var i = 0; i < MAX_TRIES; i++) {
+      var raw = KINDS ? rawGen(R, kind) : rawGen(R);
+      var dd = copy(raw);
+      if (KINDS) dd.kind = kind;
+      if (!fitsOk(dd)) continue;
+      try { calc(dd); } catch (e) { continue; }
+      d = dd;
+      break;
+    }
+    if (d === null) {
+      d = copy(KINDS ? FALLBACK[kind] : FALLBACK);
+      if (KINDS) d.kind = kind;
+    }
+    return variant(d);
+  }
+
+  var tasks = {};
+  tasks[META.id] = { title: META.title, sub: META.sub, group: META.group, gen: gen };
+  return { tasks: tasks, version: 1 };
+});
+
+;
+(function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt5.js', './mt6.js', './mt7.js', './mt8.js', './mt10.js', './mt12.js', './mt13.js', './mt14.js', './mt24.js', './mt25.js', './mt15.js', './mt16.js', './mt22.js', './mt20.js', './mt21.js', './mt23.js', './mt17.js', './mt18.js', './mt26.js', './mt19.js', './mt27.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
+    const mods = ['./mt1.js', './mt2.js', './mt3.js', './mt4.js', './mt9.js', './mt11.js', './mt28.js', './mt29.js', './mt31.js', './mt5.js', './mt6.js', './mt30.js', './mt7.js', './mt32.js', './mt8.js', './mt35.js', './mt10.js', './mt33.js', './mt12.js', './mt13.js', './mt14.js', './mt24.js', './mt25.js', './mt15.js', './mt16.js', './mt22.js', './mt20.js', './mt21.js', './mt23.js', './mt17.js', './mt18.js', './mt26.js', './mt19.js', './mt27.js'].map(function (p) { try { return require(p); } catch (e) { return null; } });
     module.exports = factory(require('./mfrac.js'), mods);
-  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT5, root.VuzMT6, root.VuzMT7, root.VuzMT8, root.VuzMT10, root.VuzMT12, root.VuzMT13, root.VuzMT14, root.VuzMT24, root.VuzMT25, root.VuzMT15, root.VuzMT16, root.VuzMT22, root.VuzMT20, root.VuzMT21, root.VuzMT23, root.VuzMT17, root.VuzMT18, root.VuzMT26, root.VuzMT19, root.VuzMT27]);
+  } else root.VuzMTrain = factory(root.VuzFrac, [root.VuzMT1, root.VuzMT2, root.VuzMT3, root.VuzMT4, root.VuzMT9, root.VuzMT11, root.VuzMT28, root.VuzMT29, root.VuzMT31, root.VuzMT5, root.VuzMT6, root.VuzMT30, root.VuzMT7, root.VuzMT32, root.VuzMT8, root.VuzMT35, root.VuzMT10, root.VuzMT33, root.VuzMT12, root.VuzMT13, root.VuzMT14, root.VuzMT24, root.VuzMT25, root.VuzMT15, root.VuzMT16, root.VuzMT22, root.VuzMT20, root.VuzMT21, root.VuzMT23, root.VuzMT17, root.VuzMT18, root.VuzMT26, root.VuzMT19, root.VuzMT27]);
 })(typeof self !== 'undefined' ? self : this, function (F, mods) {
   'use strict';
 
@@ -25231,6 +31283,14 @@ var PVCYCLE = {
     return (typeof d === 'number' && isFinite(d) && d >= 0) ? Math.round(d) : 2;
   }
 
+  // Раздел на главной для задач автопилота: модули не меняются, а раздел берётся из уже существующих.
+  const RAZDEL = {
+    mateq: 'Матрицы и системы', transp: 'Матрицы и системы', fsr: 'Матрицы и системы',
+    lindep: 'Векторы',
+    triangle: 'Прямая и плоскость', linepl: 'Прямая и плоскость', line2pl: 'Прямая и плоскость',
+    foci: 'Кривые второго порядка'
+  };
+
   // ---------- список задач ----------
   function collect() {
     const list = [];
@@ -25243,7 +31303,7 @@ var PVCYCLE = {
         const id = keys[j];
         const t = m.tasks[id];
         if (!t || typeof t !== 'object') continue;
-        list.push({ id: id, title: t.title, sub: t.sub, group: t.group });
+        list.push({ id: id, title: t.title, sub: t.sub, group: Object.prototype.hasOwnProperty.call(RAZDEL, id) ? RAZDEL[id] : t.group });
       }
     }
     return list;
